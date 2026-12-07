@@ -23,6 +23,9 @@ function clamp(value: number, minimum: number, maximum: number): number {
 export type FacilityResourcePayment = {
   canAfford: boolean;
   cashCost: number;
+  materialValue: number;
+  totalValue: number;
+  unavailableResources: ResourceType[];
 };
 
 /** Calculates the cash needed after buying any missing upgrade or repair materials. */
@@ -47,12 +50,16 @@ export function calculateFacilityResourcePayment(
   }));
   const missingInputPurchaseCost = quotes.reduce((total, { quote }) => total + (quote.success ? quote.unitPrice * quote.amount : Number.POSITIVE_INFINITY), 0);
   const cashCost = cashBaseCost + missingInputPurchaseCost;
+  const materialValue = requirements.reduce((total, { resourceType, requiredUnits }) => total + getFacilityMarketMaterialQuantityForUnits(market, resourceType, requiredUnits) * market.getLocalPrice(resourceType), 0);
 
   return {
     canAfford:
       quotes.every(({ quote }) => quote.success)
       && finance.canAfford(cashCost),
     cashCost,
+    materialValue,
+    totalValue: cashBaseCost + materialValue,
+    unavailableResources: quotes.filter(({ quote }) => !quote.success).map(({ input }) => input.resourceType),
   };
 }
 
