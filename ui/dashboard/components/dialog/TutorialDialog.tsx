@@ -19,7 +19,7 @@ import {
   TooltipMaterialIcon,
   TooltipResourceIcon,
   TooltipTextIcon,
-} from "@/ui/dashboard/components/IconTooltip";
+} from "@/ui/dashboard/components/Tooltip";
 import { formatNumber } from "@/utils";
 import { isDevAdminSurfaceAvailable } from "@/ui/dashboard/helpers/devAdminGate";
 

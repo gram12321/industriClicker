@@ -15,7 +15,7 @@ import { colors } from '@/theme';
 import { APP_ICONS, RECIPE_ICONS, RESOURCE_ICONS } from '@/icons';
 import { formatCurrency as formatCurrencyWithSymbol, formatDuration, formatElapsedTime, getColorClass } from '@/utils';
 import { SectionHeading } from '@/ui/dashboard/components/DashboardPrimitives';
-import { TooltipMaterialIcon, TooltipTextIcon } from '@/ui/dashboard/components/IconTooltip';
+import { TooltipMaterialIcon, TooltipTextIcon } from '@/ui/dashboard/components/Tooltip';
 import { styles as dashboardStyles } from '@/ui/dashboard/helpers/dashboard.styles';
 
 const CHAIN_DETAILS: Record<ResearchChainId, { eyebrow: string; icon: string; title: string; subtitle: string }> = {

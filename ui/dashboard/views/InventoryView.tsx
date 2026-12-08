@@ -33,7 +33,7 @@ import { APP_ICONS } from '@/icons';
 import { formatCurrency, formatNumber, getColorClass } from '@/utils';
 import { colors } from '@/theme';
 import { SectionHeading } from '@/ui/dashboard/components/DashboardPrimitives';
-import { TooltipMaterialIcon, TooltipResourceIcon } from '@/ui/dashboard/components/IconTooltip';
+import { TooltipMaterialIcon, TooltipResourceIcon } from '@/ui/dashboard/components/Tooltip';
 import { styles } from '@/ui/dashboard/helpers/dashboard.styles';
 
 const multiplierSteps = [1, 10, 100, 1000] as const;

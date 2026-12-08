@@ -5,7 +5,7 @@ import { formatCurrency, formatDate } from '@/utils';
 import { styles } from '@/ui/dashboard/helpers';
 import { APP_ICONS } from '@/icons';
 import { RESOURCE_TYPES, getResource } from '@/game/resources';
-import { TooltipAppIcon, TooltipMaterialIcon, TooltipResourceIcon } from '@/ui/dashboard/components/IconTooltip';
+import { TooltipAppIcon, TooltipMaterialIcon, TooltipResourceIcon } from '@/ui/dashboard/components/Tooltip';
 
 export function SectionHeading({ eyebrow, subtitle, title }: { eyebrow: string; subtitle: string; title: string }) {
   return <View style={styles.sectionHeading}><Text style={styles.sectionEyebrow}>{eyebrow}</Text><Text variant="headlineSmall">{title}</Text><Text style={styles.sectionSubtitle}>{subtitle}</Text></View>;

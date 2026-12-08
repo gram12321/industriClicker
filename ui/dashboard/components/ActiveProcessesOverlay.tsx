@@ -11,7 +11,7 @@ import { APP_ICONS, RECIPE_ICONS } from '@/icons';
 import { colors } from '@/theme';
 import { clamp, formatDuration, formatElapsedTime, formatNumber, getColorClass } from '@/utils';
 import { formatRecipeName } from '@/ui/dashboard/helpers/recipeFormatters';
-import { TooltipMaterialIcon, TooltipTextIcon } from '@/ui/dashboard/components/IconTooltip';
+import { TooltipMaterialIcon, TooltipTextIcon } from '@/ui/dashboard/components/Tooltip';
 
 type ProcessCategory = 'production' | 'research' | 'sales' | 'maintenance';
 type ActiveProcess = { category: ProcessCategory; icon: string; id: string; isRecipe?: boolean; label: string; progress: number; timing: string; title: string };

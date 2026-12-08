@@ -3,7 +3,7 @@ import { Text } from 'react-native-paper';
 import type { Recipe } from '@/game/recipes';
 import { getResource } from '@/game/resources';
 import { formatNumber } from '@/utils';
-import { TooltipResourceIcon } from '@/ui/dashboard/components/IconTooltip';
+import { TooltipResourceIcon } from '@/ui/dashboard/components/Tooltip';
 import { styles } from '@/ui/dashboard/helpers/dashboard.styles';
 
 export function RecipeResourceSummary({ inputMultiplier = 1, outputMultiplier = 1, recipe }: { inputMultiplier?: number; outputMultiplier?: number; recipe: Recipe }) {

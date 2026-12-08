@@ -5,7 +5,7 @@ import { getResource, RESOURCE_TYPES, type ResourceType } from '@/game/resources
 import { SALES_ORDER_MAXIMUM_QUANTITY, SALES_ORDER_MINIMUM_QUANTITY } from '@/game/sales';
 import { styles } from '@/ui/dashboard/helpers/dashboard.styles';
 import { APP_ICONS } from '@/icons';
-import { TooltipResourceIcon } from '@/ui/dashboard/components/IconTooltip';
+import { TooltipResourceIcon } from '@/ui/dashboard/components/Tooltip';
 
 export function SalesOrderRequestCard({
   onCreateSalesOrderRequest,
