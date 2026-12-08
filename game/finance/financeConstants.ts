@@ -129,6 +129,7 @@ export function getEconomyStaffWageMultiplier(phase: EconomyPhase): number {
 /** Ten-minute deterministic economy transitions favour returning to Stable. */
 export const ECONOMY_TRANSITION = {
   periodMs: 10 * 60_000,
+  openingProtectionMs: 30 * 60_000,
   edgeReturnProbability: 0.35,
   middleReturnProbability: 0.35,
   middleWorsenProbability: 0.1,

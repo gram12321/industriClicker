@@ -7,7 +7,7 @@ import { BASE_WORK_PER_MINUTE } from '@/game/core/time';
 import type { Finance } from '@/game/finance';
 import type { Inventory } from '@/game/inventory';
 import { getRecipeResearchWorkSpeedMultiplier, getResearchProject, type ResearchLedger } from '@/game/research';
-import { type SalesOrders } from '@/game/sales';
+import { SALES_ACQUISITION_PROTECTION, type SalesOrders } from '@/game/sales';
 import { APP_ICONS, RECIPE_ICONS } from '@/icons';
 import { colors } from '@/theme';
 import { clamp, formatDuration, formatElapsedTime, formatNumber, getColorClass } from '@/utils';
@@ -126,14 +126,14 @@ function getActiveProcesses({ customerPipelineProgress, currentGameTimeMs, facil
   }] : [];
 
   const openOrders = salesOrders.getOfferedOrders().length;
-  const pipelineProgress = Math.max(0, customerPipelineProgress);
+  const pipelineProgress = clamp(customerPipelineProgress / SALES_ACQUISITION_PROTECTION.hardCap, 0, 1);
   const pipelineProcess = openOrders < maximumOpenOrders ? [{
     category: 'sales' as const,
     id: 'customer-pipeline',
     icon: APP_ICONS.salesOrders,
     label: `${formatNumber(openOrders)} of ${formatNumber(maximumOpenOrders)} order slots filled`,
     progress: clamp(pipelineProgress, 0, 1),
-    timing: pipelineProgress >= 1 ? 'Expected arrival interval exceeded' : `${formatNumber(pipelineProgress * 100, { decimals: 0 })}% through expected interval`,
+    timing: `${formatNumber(pipelineProgress * 100, { decimals: 0 })}% to interval limit`,
     title: 'Customer acquisition',
   }] : [];
 

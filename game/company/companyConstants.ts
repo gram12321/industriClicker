@@ -1,7 +1,7 @@
 import type { StartingConditionId } from './companyTypes';
 
 /** Starting inventory for the Standard start. */
-export const FINANCE_INITIAL_BALANCE = 200;
+export const FINANCE_INITIAL_BALANCE = 500;
 export const STANDARD_START_CONSTRUCTION_MATERIALS = 10;
 export const STANDARD_START_INDUSTRIAL_MACHINES = 3;
 
@@ -18,6 +18,6 @@ export const STARTING_CONDITIONS: Readonly<Record<StartingConditionId, StartingC
     id: 'standard',
     name: 'Standard start',
     description: 'Begin with the current Industri Clicker opening company state.',
-    openingFundsDescription: 'Start with €200, 10 Construction Materials, and 3 Industrial Machines.',
+    openingFundsDescription: 'Start with €500, 10 Construction Materials, and 3 Industrial Machines.',
   },
 };

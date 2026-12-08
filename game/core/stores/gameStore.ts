@@ -1,13 +1,13 @@
-import { Finance, LOAN_COLLECTION, buildFinanceStatementData, calculateAssets, calculateFacilityAssetValue, calculateLoanSearchEstimate, generateLoanOffers, getEconomyStaffWageMultiplier, LENDER_TYPES, refreshLoanOfferAvailability, type LoanOffer, type LoanSearchCriteria } from '@/game/finance';
+import { ECONOMY_TRANSITION, Finance, LOAN_COLLECTION, buildFinanceStatementData, calculateAssets, calculateFacilityAssetValue, calculateLoanSearchEstimate, generateLoanOffers, getEconomyStaffWageMultiplier, LENDER_TYPES, refreshLoanOfferAvailability, type LoanOffer, type LoanSearchCriteria } from '@/game/finance';
 import { Inventory, ResourceFlowLedger } from '@/game/inventory';
 import { FACILITIES, FACILITY_MAX_INFRASTRUCTURE_LEVEL, FacilityCollection, FacilityMaintenanceStatistics, FacilityType, advanceAllFacilityProduction, calculateFacilityEffectiveWork, calculateFacilityProductionMaintenanceCost, FACILITY_PASSIVE_CONDITION_LOSS_PER_MINUTE, FACILITY_REPAIR_DURATION_PER_CONDITION_MS, getFacilityConstructionCosts, getFacilityDefaultSize, getFacilityDefinition, getFacilityMissingInputs, getFacilityMaterialQuantityForUnits, getFacilityMarketMaterialQuantityForUnits, getMissingFacilityMaterials, getFacilityProductionCycleInputs, getFacilityRepairCost, getFacilityUpgradeCost, getFacilityUpgradeResourceRequirements, getStaffingChangeCost, getStaffingChangeDurationMs, getStaffTrainingCost, getStaffTrainingDurationMs, isValidFacilitySize, type FacilityUpgradeKind } from '@/game/facilities';
 import { calculateOutputQuality, calculateProductionMaxQ } from '@/game/quality';
 import { getRecipe, type RecipeName } from '@/game/recipes';
 import { RESOURCE_TYPES, ResourceType } from '@/game/resources';
 import { MARKET_DIFFUSION_INTERVAL_MS, MARKET_SALES_ORDER_BID_MULTIPLIER, Market, canAutoBuyMarketResource, canBuyMarketResource, canSellMarketResource, type MarketAutomation } from '@/game/market';
-import type { GameSnapshot } from '@/game/core/state';
+import { GAME_SNAPSHOT_FORMAT_VERSION, type GameSnapshot } from '@/game/core/state';
 import { BASE_WORK_PER_MINUTE, FOREGROUND_SIMULATION_STEP_MS, REALTIME_WORK_MINUTE_MS, calculateRealtimeAdvance } from '@/game/core/time';
-import { SALES_ORDER_MINIMUM_COMPANY_VALUE_CAP, SalesOrders, calculateSalesOrderAcquisitionRate, calculateSalesOrderAcquisitionDetails, calculateSalesOrderInventoryValueReadiness, getOfferableSalesOrderResourceTypes, getSalesOrderAcquisitionStatus as getSalesOrderAcquisitionStatusForState, type SalesOrderAcquisitionStatus } from '@/game/sales';
+import { SALES_ORDER_MINIMUM_COMPANY_VALUE_CAP, SalesOrders, calculateSalesOrderAcquisitionDetails, calculateSalesOrderInventoryValueReadiness, getOfferableSalesOrderResourceTypes, getSalesOrderAcquisitionStatus as getSalesOrderAcquisitionStatusForState, type SalesOrderAcquisitionStatus } from '@/game/sales';
 import { AchievementLedger, createAchievementEvaluationContext, evaluateAchievementUnlocks, type AchievementCategory } from '@/game/achievements';
 import { PopulationLedger, settlePopulationLocalMarketDemand } from '@/game/population';
 
@@ -247,6 +247,7 @@ export function createStartingGameSnapshot(nowMs = Date.now()): GameSnapshot {
   inventory.setAmount(ResourceType.ConstructionMaterials, STANDARD_START_CONSTRUCTION_MATERIALS);
   inventory.setAmount(ResourceType.IndustrialMachines, STANDARD_START_INDUSTRIAL_MACHINES);
   return {
+    formatVersion: GAME_SNAPSHOT_FORMAT_VERSION,
     population: new PopulationLedger().toSnapshot(),
     finance: finance.toSnapshot(),
     inventory: inventory.toSnapshot(),
@@ -781,10 +782,16 @@ export const useGameStore = create<GameState>((set, get) => {
     let customerPipelineProgress = get().customerPipelineProgress;
     let elapsedMinutes = 0;
     let remainingMs = elapsedMs;
+    // Forecast only economy transitions during the simulation; loans remain processed afterward.
+    const salesEconomy = get().finance.clone();
+    const companyStartedAtGameTimeMs = get().companyStartedAtGameTimeMs;
 
     while (remainingMs > 0) {
-      const stepMs = Math.min(FOREGROUND_SIMULATION_STEP_MS, remainingMs);
       const stepStartGameTimeMs = get().lastProcessedAtMs + elapsedMs - remainingMs;
+      salesEconomy.advanceEconomy(stepStartGameTimeMs, companyStartedAtGameTimeMs);
+      const elapsedCompanyMs = Math.max(0, stepStartGameTimeMs - companyStartedAtGameTimeMs);
+      const toEconomyBoundary = ECONOMY_TRANSITION.periodMs - elapsedCompanyMs % ECONOMY_TRANSITION.periodMs;
+      const stepMs = Math.min(FOREGROUND_SIMULATION_STEP_MS, remainingMs, toEconomyBoundary);
       const stepEndGameTimeMs = stepStartGameTimeMs + stepMs;
 
       if (hasConstructedFacility) {
@@ -963,15 +970,6 @@ export const useGameStore = create<GameState>((set, get) => {
         globalPrices: Object.fromEntries(RESOURCE_TYPES.map((resourceType) => [resourceType, (market ?? get().market).getGlobalPrice(resourceType)])) as Record<ResourceType, number>,
         maximumOrderValue,
       });
-      const offerRate = calculateSalesOrderAcquisitionRate({
-        openOrderCount: currentSalesOrders.getOfferedOrders().length,
-        maximumOpenOrders: getMaximumOpenSalesOrders(research.getCompletedProjectIds()),
-        companyPrestige: currentPrestige,
-        economyPhase: (marketFinance ?? get().finance).getEconomyPhase(),
-        hasOfferableResources: offerableSalesResourceTypes.length > 0,
-        inventoryReadinessMultiplier: calculateSalesOrderInventoryValueReadiness(assetStatement.inventory, maximumOrderValue),
-      });
-      customerPipelineProgress += (stepMs / 1_000) * offerRate / 60;
 
       for (const resourceType of RESOURCE_TYPES) {
         const activeMarket = market ?? get().market;
@@ -1008,7 +1006,7 @@ export const useGameStore = create<GameState>((set, get) => {
       salesOrders ??= get().salesOrders.clone();
       const salesMarket = market ?? get().market;
       const completedResearchProjectIds = research.getCompletedProjectIds();
-      const result = salesOrders.advanceTime({
+      salesOrders.advanceTime({
             currentGameTimeMs: stepEndGameTimeMs,
             elapsedMilliseconds: stepMs,
             maximumOpenOrders: getMaximumOpenSalesOrders(completedResearchProjectIds),
@@ -1016,7 +1014,7 @@ export const useGameStore = create<GameState>((set, get) => {
             companyAssets,
             inventoryValue: assetStatement.inventory,
             companyPrestige: calculateCompanyPrestigeSummary(get().prestige.getEvents(), stepEndGameTimeMs).totalPrestige,
-            economyPhase: (marketFinance ?? get().finance).getEconomyPhase(),
+            economyPhase: salesEconomy.getEconomyPhase(),
             inventoryByResource: Object.fromEntries(RESOURCE_TYPES.map((resourceType) => [resourceType, inventory.getAmount(resourceType)])) as Record<ResourceType, number>,
             inventoryQualityByResource: Object.fromEntries(RESOURCE_TYPES.map((resourceType) => [resourceType, inventory.getQuality(resourceType)])) as Record<ResourceType, number>,
             globalPrices: Object.fromEntries(RESOURCE_TYPES.map((resourceType) => [resourceType, salesMarket.getGlobalPrice(resourceType)])) as Record<ResourceType, number>,
@@ -1031,7 +1029,7 @@ export const useGameStore = create<GameState>((set, get) => {
             bundleMaturityMultiplier: getSalesOrderBundleMaturityMultiplier(completedResearchProjectIds),
             minimumPremiumBonus: getSalesOrderMinimumPremiumBonus(completedResearchProjectIds),
           });
-      if (result.ordersCreated > 0) customerPipelineProgress = 0;
+      customerPipelineProgress = salesOrders.getAcquisitionProgress().baselineProgress;
 
       remainingMs -= stepMs;
     }
@@ -1040,7 +1038,7 @@ export const useGameStore = create<GameState>((set, get) => {
     const previousGameTimeMs = get().lastProcessedAtMs;
     const nextGameTimeMs = previousGameTimeMs + elapsedMs;
     const financeForLoanProcessing = marketFinance ?? get().finance.clone();
-    let financeChanged = financeForLoanProcessing.advanceLoanAndEconomy(nextGameTimeMs);
+    let financeChanged = financeForLoanProcessing.advanceLoanAndEconomy(nextGameTimeMs, get().companyStartedAtGameTimeMs);
     const newCollectionNotices = financeForLoanProcessing.getCollectionNotices().filter((notice) => notice.occurredAtGameTimeMs > previousGameTimeMs && notice.occurredAtGameTimeMs <= nextGameTimeMs);
     for (const notice of newCollectionNotices.filter((candidate) => candidate.stage === 'liquidation')) {
       const loan = financeForLoanProcessing.getLoans().find((candidate) => candidate.id === notice.loanId);
@@ -1465,6 +1463,7 @@ export const useGameStore = create<GameState>((set, get) => {
     }
   },
   createSnapshot: () => ({
+    formatVersion: GAME_SNAPSHOT_FORMAT_VERSION,
     population: get().population.toSnapshot(),
     finance: get().finance.toSnapshot(),
     inventory: get().inventory.toSnapshot(),

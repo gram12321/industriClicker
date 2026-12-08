@@ -33,7 +33,10 @@ export type GameTimeSnapshot = {
  * Plain game data written to the active company's Expo SQLite save record. Code-owned
  * definitions and class methods are intentionally absent.
  */
+export const GAME_SNAPSHOT_FORMAT_VERSION = 2;
+
 export type GameSnapshot = {
+  formatVersion: number;
   population: PopulationSnapshot;
   finance: FinanceSnapshot;
   inventory: InventorySnapshot;
@@ -196,7 +199,7 @@ function isRecipeOutputProgressSnapshot(value: unknown): boolean {
 
 /** Structural guard used by the company-scoped SQLite save adapter. */
 export function isGameSnapshot(value: unknown): value is GameSnapshot {
-  if (!isRecord(value) || !isPopulationSnapshot(value.population)
+  if (!isRecord(value) || value.formatVersion !== GAME_SNAPSHOT_FORMAT_VERSION || !isPopulationSnapshot(value.population)
     || !isRecord(value.finance) || !isRecord(value.inventory) || !ResourceFlowLedger.isSnapshot(value.resourceFlow)
     || !isRecord(value.market) || !isRecord(value.facilities) || !isRecord(value.salesOrders)
     || !isRecord(value.achievements) || !isFacilityMaintenanceStatisticsSnapshot(value.facilityMaintenance)
@@ -308,6 +311,8 @@ export function isGameSnapshot(value: unknown): value is GameSnapshot {
       && Number.isFinite(state.relationship)
       && state.relationship >= 0
       && state.relationship <= 1)
+    && isRecord(value.salesOrders.acquisition)
+    && ['balance', 'baselineProgress', 'earlyEligibleMs', 'generatedOffers', 'poorEconomyEligibleMs', 'poorEconomyOffers'].every((key) => typeof (value.salesOrders as Record<string, unknown> & { acquisition: Record<string, unknown> }).acquisition[key] === 'number' && Number.isFinite((value.salesOrders as Record<string, unknown> & { acquisition: Record<string, number> }).acquisition[key]))
     && typeof value.salesOrders.nextOrderNumber === 'number'
     && typeof value.salesOrders.worldSeed === 'string'
     && typeof value.salesOrders.catalogueVersion === 'number'

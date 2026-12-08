@@ -391,7 +391,7 @@ flowchart LR
 | Resource-flow buckets and lifetime facility output | ResourceFlowLedger | Inventory-affecting commands and completed output | Game snapshot |
 | Finance balance, transactions, loans, lenders, searches, economy phase, staff-wage charges | Finance | Cash commands and foreground finance rules | `FinanceSnapshot` |
 | Numbered facilities, land footprint, recipe order/position/progress, maintenance statistics | FacilityCollection | Construction, cycle setup, upgrades, production, repair | Facility snapshot |
-| Offered/completed orders, customer states, next order number | SalesOrders | Create, fulfil, reject, expire, relationship progression | `SalesOrdersSnapshot` |
+| Offered/completed orders, customer states, next order number, acquisition balance and protection progress | SalesOrders | Create, fulfil, reject, expire, relationship and acquisition progression | `SalesOrdersSnapshot` |
 | Achievements, prestige events, research/grants | Their ledgers | Post-command evaluation and research commands | Their snapshots |
 | Market pools, automation, depth multiplier, network activations | Market | Trades, order fulfilment, diffusion, activations | `MarketSnapshot` |
 | Logical game time, partial work, customer pipeline | Game store | Company lifecycle and foreground advance | `GameTimeSnapshot` |

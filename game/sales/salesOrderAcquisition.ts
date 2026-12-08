@@ -14,6 +14,7 @@ import { RESOURCE_TYPES, type ResourceType } from '@/game/resources';
 import {
   SalesOrders,
   calculateSalesOrderAcquisitionDetails,
+  calculateSalesAcquisitionBalanceMultiplier,
   calculateSalesOrderInventoryValueReadiness,
   getOfferableSalesOrderResourceTypes,
   type SalesOrderAcquisitionDetails,
@@ -21,6 +22,8 @@ import {
 import { SALES_ORDER_MINIMUM_COMPANY_VALUE_CAP } from './salesConstants';
 
 export type SalesOrderAcquisitionStatus = SalesOrderAcquisitionDetails & {
+  adjustedRate: number;
+  balanceMultiplier: number;
   hasOfferableResources: boolean;
   inventoryReadinessMultiplier: number;
   inventoryValue: number;
@@ -81,8 +84,8 @@ export function getSalesOrderAcquisitionStatus(
   });
   const inventoryReadinessMultiplier = calculateSalesOrderInventoryValueReadiness(assets.inventory, maximumOrderValue);
 
-  return {
-    ...calculateSalesOrderAcquisitionDetails({
+  const balanceMultiplier = calculateSalesAcquisitionBalanceMultiplier(input.salesOrders.getAcquisitionProgress().balance);
+  const details = calculateSalesOrderAcquisitionDetails({
       openOrderCount: input.salesOrders.getOfferedOrders().length,
       maximumOpenOrders: getMaximumOpenSalesOrders(completedResearchProjectIds),
       companyPrestige: calculateCompanyPrestigeSummary(
@@ -92,7 +95,11 @@ export function getSalesOrderAcquisitionStatus(
       economyPhase: input.finance.getEconomyPhase(),
       hasOfferableResources: offerableResources.length > 0,
       inventoryReadinessMultiplier,
-    }),
+    });
+  return {
+    ...details,
+    balanceMultiplier,
+    adjustedRate: details.rate * balanceMultiplier,
     hasOfferableResources: offerableResources.length > 0,
     inventoryReadinessMultiplier,
     inventoryValue: assets.inventory,

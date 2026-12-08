@@ -284,3 +284,6 @@ export const SALES_RESOURCE_PROFILES: Readonly<Record<ResourceType, { domain: Sa
   electricity: { domain: 'utilities', standardOrderLot: 100 },
   water: { domain: 'utilities', standardOrderLot: 100 },
 };
+
+/** Customer acquisition protection and balance tuning. */
+export const SALES_ACQUISITION_PROTECTION = { hardCap: 1.5, earlyOfferCount: 3, earlyDeadlineStepMs: 200_000, poorEconomyPeriodMs: 600_000, balanceFactor: 0.5 } as const;
