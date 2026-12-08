@@ -45,6 +45,7 @@ Canonical shared names only. Product direction is in [design.md](design.md), rul
 | Loan offer / loan | Deterministic lender proposal / accepted debt with foreground repayment attempts. |
 | Credit rating | Derived score and grade from assets, liquidity, company age, and payment history. |
 | Lender search | Paid foreground finance activity that produces offers when its work completes. |
+| Loan application | Foreground finance activity to arrange a selected, optionally adjusted loan offer before funds are received. |
 | Economy phase | Persistent crash, recession, stable, expansion, or boom state affecting future offers and acquisition. |
 | Local / regional / global market | Player-facing local reservoir and device-local regional/global reservoirs. |
 | Local market depth | Research-driven finite foreground activations that add each resource's original local supply and matching benchmark capacity in fixed increments; activations may overlap. |

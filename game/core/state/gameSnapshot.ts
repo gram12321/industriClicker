@@ -33,7 +33,7 @@ export type GameTimeSnapshot = {
  * Plain game data written to the active company's Expo SQLite save record. Code-owned
  * definitions and class methods are intentionally absent.
  */
-export const GAME_SNAPSHOT_FORMAT_VERSION = 2;
+export const GAME_SNAPSHOT_FORMAT_VERSION = 3;
 
 export type GameSnapshot = {
   formatVersion: number;
@@ -218,6 +218,9 @@ export function isGameSnapshot(value: unknown): value is GameSnapshot {
     && Array.isArray(value.finance.loans)
     && Array.isArray(value.finance.lenders)
     && (value.finance.activeLoanSearch === null || isRecord(value.finance.activeLoanSearch))
+    && (value.finance.lastLoanApplicationResult === null || (isRecord(value.finance.lastLoanApplicationResult) && typeof value.finance.lastLoanApplicationResult.lenderName === 'string' && typeof value.finance.lastLoanApplicationResult.success === 'boolean'))
+    && Number.isInteger(value.finance.loanSearchNumber) && (value.finance.loanSearchNumber as number) >= 0
+    && (value.finance.activeLoanApplication === null || (isRecord(value.finance.activeLoanApplication) && isRecord(value.finance.activeLoanApplication.offer) && typeof value.finance.activeLoanApplication.offer.id === 'string' && typeof value.finance.activeLoanApplication.offer.lenderId === 'string' && typeof value.finance.activeLoanApplication.workRequiredMs === 'number' && Number.isFinite(value.finance.activeLoanApplication.workRequiredMs) && value.finance.activeLoanApplication.workRequiredMs > 0 && typeof value.finance.activeLoanApplication.workCompletedMs === 'number' && Number.isFinite(value.finance.activeLoanApplication.workCompletedMs) && value.finance.activeLoanApplication.workCompletedMs >= 0 && value.finance.activeLoanApplication.workCompletedMs < value.finance.activeLoanApplication.workRequiredMs))
     && Array.isArray(value.finance.loanSearchOffers)
     && (value.finance.lastLoanSearchResult === null || isRecord(value.finance.lastLoanSearchResult))
     && typeof value.finance.economyPhase === 'string'

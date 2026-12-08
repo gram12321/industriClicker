@@ -26,6 +26,8 @@ import {
   buildFinanceStatementData,
   calculate52CycleLoanCostRate,
   calculateLoanSearchEstimate,
+  calculateLoanApplicationWorkMs,
+  quoteAdjustedLoanOffer,
   estimatePrepaymentPenalty,
   estimateRemainingLoanInterest,
 } from "@/game/finance";
@@ -48,7 +50,7 @@ type Props = {
   finance: Finance;
   inventory: Inventory;
   market: Market;
-  onAcceptLoanOffer: (offer: LoanOffer) => boolean;
+  onAcceptLoanOffer: (offer: LoanOffer, principal: number, durationPeriods: number) => boolean;
   onExtraPayment: (loanId: string) => { success: boolean; reason?: string };
   onRemoveLoanOffer: (offerId: string) => boolean;
   onRemoveUnavailableLoanOffers: () => number;
@@ -147,6 +149,8 @@ export function FinanceView(props: Props) {
       {page === "funding" && (
         <Funding
           activeSearch={props.finance.getActiveLoanSearch()}
+          activeApplication={props.finance.getActiveLoanApplication()}
+          finance={props.finance}
           data={data}
           estimate={searchEstimate}
           message={message}
@@ -174,10 +178,10 @@ export function FinanceView(props: Props) {
             );
             if (result.success) setSearching(false);
           }}
-          onAccept={(offer) =>
+          onAccept={(offer, principal, durationPeriods) =>
             setMessage(
-              props.onAcceptLoanOffer(offer)
-                ? `${offer.lenderName} loan accepted. Remaining quotes were rechecked.`
+              props.onAcceptLoanOffer(offer, principal, durationPeriods)
+                ? `Application to ${offer.lenderName} started.`
                 : "The offer is no longer eligible.",
             )
           }
@@ -325,7 +329,7 @@ function LoanSearchOutcome({
       <Row label="Available now" strong value={`${available}`} />
       <Text style={available > 0 ? s.hint : s.negative}>
         {available > 0
-          ? `${available} offer${available === 1 ? "" : "s"} can be accepted now.`
+          ? `${available} offer${available === 1 ? "" : "s"} are available to apply for.`
           : "No offers matched your current borrowing limit or search criteria. Build company assets or improve credit, then search again."}
       </Text>
     </Panel>
@@ -844,6 +848,8 @@ function CashFlow({
   );
 }
 function Funding({
+  activeApplication,
+  finance,
   activeSearch,
   amountMax,
   amountMin,
@@ -871,6 +877,8 @@ function Funding({
   termMin,
 }: {
   activeSearch: ReturnType<Finance["getActiveLoanSearch"]>;
+  activeApplication: ReturnType<Finance["getActiveLoanApplication"]>;
+  finance: Finance;
   amountMax: number;
   amountMin: number;
   data: StatementData;
@@ -878,7 +886,7 @@ function Funding({
   message: string | null;
   offerCount: number;
   offers: readonly LoanOffer[];
-  onAccept: (offer: LoanOffer) => void;
+  onAccept: (offer: LoanOffer, principal: number, durationPeriods: number) => void;
   onClearOffer: (offer: LoanOffer) => void;
   onClearUnavailable: () => void;
   onExtra: (loanId: string) => void;
@@ -983,8 +991,22 @@ function Funding({
             value={`${Math.round((activeSearch.workCompletedMs / activeSearch.workRequiredMs) * 100)}%`}
           />
           <Text style={s.hint}>
-            Searches progress only while foreground game time advances.
+            Searches progress only while foreground game time advances. Starting another search replaces the current offers.
           </Text>
+        </Panel>
+      )}
+      {finance.getLastLoanApplicationResult() && (
+        <Panel title="LATEST LOAN APPLICATION">
+          <Text>{finance.getLastLoanApplicationResult()!.success
+            ? `${finance.getLastLoanApplicationResult()!.lenderName}: loan received.`
+            : `${finance.getLastLoanApplicationResult()!.lenderName}: application failed because the offer or borrowing limit is no longer available.`}</Text>
+        </Panel>
+      )}
+      {activeApplication && (
+        <Panel title="LOAN APPLICATION IN PROGRESS">
+          <Text>{activeApplication.offer.lenderName}</Text>
+          <ProgressBar progress={activeApplication.workCompletedMs / activeApplication.workRequiredMs} />
+          <Row label="Time remaining" value={formatElapsedTime(Math.max(0, activeApplication.workRequiredMs - activeApplication.workCompletedMs))} />
         </Panel>
       )}
       {searching ? (
@@ -1066,7 +1088,7 @@ function Funding({
             </Button>
             <Button
               disabled={
-                !!activeSearch ||
+                !!activeSearch || !!activeApplication ||
                 amountMin > amountMax ||
                 termMin > termMax ||
                 estimate.cost > data.assets.cash
@@ -1101,7 +1123,7 @@ function Funding({
             fees. In finance, economy affects offered rates only.
           </Text>
           <Button
-            disabled={!!activeSearch}
+            disabled={!!activeSearch || !!activeApplication}
             mode="contained"
             onPress={() => setSearching(true)}
           >
@@ -1111,7 +1133,7 @@ function Funding({
       )}
       {message && <Text style={s.feedback}>{message}</Text>}
       {offers.some((offer) => !offer.isAvailable) && (
-        <Button mode="outlined" onPress={onClearUnavailable}>
+        <Button disabled={!!activeApplication} mode="outlined" onPress={onClearUnavailable}>
           Remove unavailable offers
         </Button>
       )}
@@ -1123,6 +1145,7 @@ function Funding({
                 <Text variant="titleSmall">{offer.lenderName}</Text>
                 <IconButton
                   accessibilityLabel={`Remove ${offer.lenderName} offer`}
+                  disabled={activeApplication?.offer.id === offer.id}
                   icon="trash-can-outline"
                   onPress={() => onClearOffer(offer)}
                   size={18}
@@ -1165,13 +1188,7 @@ function Funding({
               />
               <Row label="Total borrowing cost" value={formatCurrency(offer.totalCost)} />
               <Row label="Total repayment" strong value={formatCurrency(offer.totalRepayment + offer.originationFee)} />
-              <Button
-                disabled={!offer.isAvailable}
-                mode="contained"
-                onPress={() => onAccept(offer)}
-              >
-                Accept offer
-              </Button>
+              <LoanAdjustment offer={offer} finance={finance} data={data} busy={!!activeApplication || !!activeSearch} onAccept={onAccept} />
             </Surface>
           ))}
         </Panel>
@@ -1179,6 +1196,57 @@ function Funding({
     </View>
   );
 }
+function LoanAdjustment({ offer, finance, data, busy, onAccept }: {
+  offer: LoanOffer;
+  finance: Finance;
+  data: StatementData;
+  busy: boolean;
+  onAccept: (offer: LoanOffer, principal: number, durationPeriods: number) => void;
+}) {
+  const lender = finance.getLenders().find((item) => item.id === offer.lenderId);
+  const limit = data.loanLimitBreakdown.lenderBreakdowns.find((item) => item.lenderId === offer.lenderId);
+  const minPrincipal = lender?.minLoanAmount ?? offer.principal;
+  const maxPrincipal = lender && limit ? Math.max(minPrincipal, Math.min(lender.maxLoanAmount, limit.availableLimit)) : offer.principal;
+  const minTerm = lender?.minDurationPeriods ?? offer.durationPeriods;
+  const maxTerm = lender?.maxDurationPeriods ?? offer.durationPeriods;
+  const [principal, setPrincipal] = useState(Math.max(minPrincipal, Math.min(maxPrincipal, offer.principal)));
+  const [durationPeriods, setDurationPeriods] = useState(Math.max(minTerm, Math.min(maxTerm, offer.durationPeriods)));
+  const quote = lender && limit ? quoteAdjustedLoanOffer({ offer, lender, limit, creditRating: data.creditRating, economyPhase: data.economyPhase, principal, durationPeriods }) : null;
+  return (
+    <View style={s.adjustment}>
+      <Text variant="titleSmall">Adjust loan</Text>
+      <Text style={s.hint}>Choose an eligible amount and term. Larger changes take longer to arrange.</Text>
+      <SingleValueSlider label="Principal" value={principal} minimum={minPrincipal} maximum={maxPrincipal} step={principalStep(maxPrincipal)} format={formatCurrency} onChange={setPrincipal} />
+      <SingleValueSlider label="Term" value={durationPeriods} minimum={minTerm} maximum={maxTerm} step={termStep(maxTerm)} format={(value) => `${formatNumber(value)} cycles (${formatTerm(value)})`} onChange={setDurationPeriods} />
+      {quote ? <>
+        <Row label="Payment per cycle" value={formatCurrency(quote.paymentAmount)} />
+        <Row label="52-cycle loan cost" value={formatNumber(calculate52CycleLoanCostRate(quote.principal, quote.paymentAmount, quote.durationPeriods, quote.originationFee), { percent: true, decimals: 1 })} />
+        <Row label="Origination fee" value={formatCurrency(quote.originationFee)} />
+        <Row label="Total borrowing cost" value={formatCurrency(quote.totalCost)} />
+        <Row label="Total repayment including fee" value={formatCurrency(quote.totalRepayment + quote.originationFee)} />
+        <Row label="Application work" value={formatElapsedTime(calculateLoanApplicationWorkMs(offer, quote))} />
+      </> : <Text style={s.negative}>This lender can no longer offer these terms.</Text>}
+      <Button disabled={!quote || !quote.isAvailable || busy} mode="contained" onPress={() => onAccept(offer, principal, durationPeriods)}>Apply for loan</Button>
+    </View>
+  );
+}
+function principalStep(maximum: number): number { return maximum <= 1_000 ? 10 : maximum <= 10_000 ? 100 : 1_000; }
+function termStep(maximum: number): number { return maximum <= 60 ? 1 : maximum <= 240 ? 5 : 15; }
+function SingleValueSlider({ label, value, minimum, maximum, step, format, onChange }: { label: string; value: number; minimum: number; maximum: number; step: number; format: (value: number) => string; onChange: (value: number) => void }) {
+  const [width, setWidth] = useState(1);
+  const range = Math.max(1, maximum - minimum);
+  const progress = (value - minimum) / range;
+  const setFromX = (x: number) => onChange(Math.max(minimum, Math.min(maximum, Math.round((minimum + Math.max(0, Math.min(1, x / width)) * range) / step) * step)));
+  const responder = PanResponder.create({ onMoveShouldSetPanResponder: () => true, onPanResponderGrant: (event) => setFromX(event.nativeEvent.locationX), onPanResponderMove: (event) => setFromX(event.nativeEvent.locationX), onStartShouldSetPanResponder: () => true });
+  return <View style={s.adjustmentSlider}>
+    <View style={s.adjustmentSliderLabels}><Text style={s.adjustmentLabel}>{label}</Text><Text style={s.adjustmentValue}>{format(value)}</Text></View>
+    <View accessibilityRole="adjustable" accessibilityLabel={label} accessibilityValue={{ min: minimum, max: maximum, now: value }} onLayout={(event) => setWidth(Math.max(1, event.nativeEvent.layout.width))} style={s.adjustmentTrackTouch} {...responder.panHandlers}>
+      <View style={s.adjustmentTrack} /><View pointerEvents="none" style={[s.adjustmentFill, { width: `${progress * 100}%` }]} /><View pointerEvents="none" style={[s.adjustmentThumb, { left: `${progress * 100}%` }]} />
+    </View>
+    <View style={s.rangeLabels}><Text style={s.hint}>{format(minimum)}</Text><Text style={s.hint}>{format(maximum)}</Text></View>
+  </View>;
+}
+
 function NumberChoices({
   label,
   selected,
@@ -1367,6 +1435,15 @@ const s = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
   },
+  adjustment: { borderTopColor: "#D5DEDA", borderTopWidth: 1, gap: 8, marginTop: 4, paddingTop: 10 },
+  adjustmentSlider: { gap: 3, paddingVertical: 3 },
+  adjustmentSliderLabels: { alignItems: "baseline", flexDirection: "row", justifyContent: "space-between", gap: 8 },
+  adjustmentLabel: { color: colors.charcoal, fontSize: 13, fontWeight: "600" },
+  adjustmentValue: { color: colors.charcoal, fontSize: 13, fontWeight: "700" },
+  adjustmentTrackTouch: { height: 32, justifyContent: "center" },
+  adjustmentTrack: { backgroundColor: "#D5DEDA", borderRadius: 3, height: 5 },
+  adjustmentFill: { backgroundColor: colors.primary, borderRadius: 3, height: 5, position: "absolute" },
+  adjustmentThumb: { backgroundColor: colors.primary, borderColor: colors.surface, borderRadius: 10, borderWidth: 2, height: 20, marginLeft: -10, position: "absolute", width: 20 },
   offerTrash: { margin: -6 },
   cash: {
     backgroundColor: colors.surface,

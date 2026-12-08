@@ -125,6 +125,17 @@ function getActiveProcesses({ customerPipelineProgress, currentGameTimeMs, facil
     title: 'Lender search',
   }] : [];
 
+  const application = finance.getActiveLoanApplication();
+  const loanApplicationProcess = application ? [{
+    category: 'finance' as const,
+    id: 'loan-application',
+    icon: APP_ICONS.bank,
+    label: application.offer.lenderName,
+    progress: clamp(application.workCompletedMs / application.workRequiredMs, 0, 1),
+    timing: `${formatElapsedTime(Math.max(0, application.workRequiredMs - application.workCompletedMs))} left`,
+    title: 'Loan application',
+  }] : [];
+
   const openOrders = salesOrders.getOfferedOrders().length;
   const pipelineProgress = clamp(customerPipelineProgress / SALES_ACQUISITION_PROTECTION.hardCap, 0, 1);
   const pipelineProcess = openOrders < maximumOpenOrders ? [{
@@ -158,10 +169,14 @@ function getActiveProcesses({ customerPipelineProgress, currentGameTimeMs, facil
     return processes;
   });
 
-  return [...researchProcesses, ...lenderSearchProcess, ...production, ...pipelineProcess, ...staffingProcesses];
+  return [...researchProcesses, ...lenderSearchProcess, ...loanApplicationProcess, ...production, ...pipelineProcess, ...staffingProcesses];
 }
 
 function getRemainingProcessMilliseconds(process: ActiveProcess, facilities: FacilityCollection, finance: Finance, research: ResearchLedger): number {
+  if (process.id === 'loan-application') {
+    const application = finance.getActiveLoanApplication();
+    return application ? Math.max(1, application.workRequiredMs - application.workCompletedMs) : 1;
+  }
   if (process.id === 'lender-search') {
     const activeLoanSearch = finance.getActiveLoanSearch();
     return activeLoanSearch ? Math.max(1, activeLoanSearch.workRequiredMs - activeLoanSearch.workCompletedMs) : 1;

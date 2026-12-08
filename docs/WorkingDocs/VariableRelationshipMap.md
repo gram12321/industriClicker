@@ -389,7 +389,7 @@ flowchart LR
 | `facility.infrastructureLevel/.machineryLevel` | Facility | Infrastructure raises maximum workers exponentially; machinery grants spendable specialty points | Facility snapshot |
 | Facility upgrade levels, workers, staff wage, Staff Quality progress/trend, pending staffing/training, condition, auto-repair settings | Facility | Upgrade, staffing/wage, hiring/firing/training, repair, and foreground wear | Facility snapshot |
 | Resource-flow buckets and lifetime facility output | ResourceFlowLedger | Inventory-affecting commands and completed output | Game snapshot |
-| Finance balance, transactions, loans, lenders, searches, economy phase, staff-wage charges | Finance | Cash commands and foreground finance rules | `FinanceSnapshot` |
+| Finance balance, transactions, loans, lenders, search sequence/results, active application/progress and result, economy phase, staff-wage charges | Finance | Cash commands and foreground finance rules | `FinanceSnapshot` |
 | Numbered facilities, land footprint, recipe order/position/progress, maintenance statistics | FacilityCollection | Construction, cycle setup, upgrades, production, repair | Facility snapshot |
 | Offered/completed orders, customer states, next order number, acquisition balance and protection progress | SalesOrders | Create, fulfil, reject, expire, relationship and acquisition progression | `SalesOrdersSnapshot` |
 | Achievements, prestige events, research/grants | Their ledgers | Post-command evaluation and research commands | Their snapshots |

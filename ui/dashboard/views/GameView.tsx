@@ -97,7 +97,7 @@ export function GameViewContent({
   inventory: Inventory;
   resourceFlow: ResourceFlowLedger;
   market: Market;
-  onAcceptLoanOffer: (offer: LoanOffer) => boolean;
+  onAcceptLoanOffer: (offer: LoanOffer, principal: number, durationPeriods: number) => boolean;
   onRemoveLoanOffer: (offerId: string) => boolean;
   onRemoveUnavailableLoanOffers: () => number;
   onExtraLoanPayment: (loanId: string) => { success: boolean; reason?: string };
