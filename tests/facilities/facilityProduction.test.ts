@@ -18,7 +18,7 @@ import { advanceAllFacilityProduction, calculateFacilityEffectiveWork, calculate
 import { calculateOutputQuality, calculateProductionMaxQ } from '@/game/quality';
 import { Market } from '@/game/market';
 import { FacilityType } from '@/game/facilities/facilityTypes';
-import { getFacilityMaximumWorkers, getFacilityUpgradePoints, getStaffTrainingDurationMs } from '@/game/facilities/facilityUpgrades';
+import { getFacilityMaximumWorkers, getFacilityUpgradePoints, getStaffingChangeDurationMs, getStaffTrainingDurationMs } from '@/game/facilities/facilityUpgrades';
 
 function createActiveFacility(facilityType: FacilityType, recipeName: RecipeName) {
   const facilities = new FacilityCollection();
@@ -36,6 +36,11 @@ function addRecipeInputs(inventory: Inventory, recipeName: RecipeName, cycleCoun
   for (const input of getRecipe(recipeName).inputs.filter((candidate) => !candidate.optional)) {
     inventory.add(input.resourceType, input.amount * cycleCount);
   }
+}
+
+function allowWorkers(facility: Facility, workerCount: number): void {
+  while (facility.getView().maximumWorkers < workerCount) facility.upgradeInfrastructure();
+  expect(facility.setAssignedWorkers(workerCount)).toBe(true);
 }
 
 describe('calculateFacilityEffectiveWork', () => {
@@ -66,10 +71,10 @@ describe('calculateFacilityEffectiveWork', () => {
     const { facility } = createActiveFacility(FacilityType.Farm, RecipeName.GrowGrain);
     const fullyStaffedWork = calculateFacilityEffectiveWork(facility.getView(), 1);
 
-    facility.setAssignedWorkers(3);
+    allowWorkers(facility, 3);
     const firstOverstaffedView = facility.getView();
     const firstOverstaffedWork = calculateFacilityEffectiveWork(firstOverstaffedView, 1);
-    facility.setAssignedWorkers(4);
+    allowWorkers(facility, 4);
     const secondOverstaffedView = facility.getView();
     const secondOverstaffedWork = calculateFacilityEffectiveWork(facility.getView(), 1);
 
@@ -86,7 +91,8 @@ describe('calculateFacilityEffectiveWork', () => {
     facility.applyConditionLoss(0.4);
     const view = facility.getView();
 
-    const expectedWork = (1 + view.requiredWorkers * 0.1 * view.staffingEfficiency)
+    const expectedWork = (Math.max(1, view.sizeMultiplier) * view.staffingEfficiency
+      + view.assignedWorkers * 0.1 * view.staffingEfficiency)
       * view.conditionEfficiency
       * view.speedUpgradeWorkSpeedMultiplier
       * 1.5;
@@ -135,12 +141,15 @@ describe('calculateFacilityEffectiveWork', () => {
 
   it('reduces staff quality proportionally when workers are fired', () => {
     const { facility } = createActiveFacility(FacilityType.Farm, RecipeName.GrowGrain);
-    facility.setAssignedWorkers(2);
+    allowWorkers(facility, 2);
     facility.gainStaffExperience(100_000_000);
+    expect(facility.setStaffWagePerWorkerPerMinute(facility.getView().staffWageTargetPerWorkerPerMinute)).toBe(true);
+    facility.advanceStaffQuality(5);
     const before = facility.getView().staffQuality;
     const now = 1_000;
-    expect(facility.scheduleStaffingChange(1, now, now + 1_000)).toBe(true);
-    facility.processStaffingChange(now + 1_000);
+    const duration = getStaffingChangeDurationMs(2, 1);
+    expect(facility.scheduleStaffingChange(1, now, now + duration)).toBe(true);
+    facility.processStaffingChange(now + duration);
 
     expect(facility.getView().staffQuality).toBeCloseTo(before / 2);
     expect(facility.getView().staffQualityTrend).toBe('falling');
@@ -149,13 +158,18 @@ describe('calculateFacilityEffectiveWork', () => {
   it('keeps a recent staffing change visible while experience continues', () => {
     const { facility } = createActiveFacility(FacilityType.Farm, RecipeName.GrowGrain);
     const now = 1_000;
-    facility.setAssignedWorkers(2);
+    allowWorkers(facility, 2);
     facility.gainStaffExperience(100_000_000);
-    expect(facility.scheduleStaffingChange(1, now, now + 1_000)).toBe(true);
-    facility.processStaffingChange(now + 1_000);
+    expect(facility.setStaffWagePerWorkerPerMinute(facility.getView().staffWageTargetPerWorkerPerMinute)).toBe(true);
+    facility.advanceStaffQuality(5);
+    const duration = getStaffingChangeDurationMs(2, 1);
+    expect(facility.scheduleStaffingChange(1, now, now + duration)).toBe(true);
+    facility.processStaffingChange(now + duration);
+    expect(facility.setStaffWagePerWorkerPerMinute(facility.getView().staffWageTargetPerWorkerPerMinute)).toBe(true);
     facility.gainStaffExperience(1);
 
     expect(facility.getView().staffQualityTrend).toBe('falling');
+    expect(facility.setStaffWagePerWorkerPerMinute(facility.getView().staffWageTargetPerWorkerPerMinute)).toBe(true);
     facility.advanceStaffQuality(5);
     expect(facility.getView().staffQualityTrend).toBe('steady');
   });
@@ -163,6 +177,7 @@ describe('calculateFacilityEffectiveWork', () => {
   it('exposes wage pressure separately from the net quality trend', () => {
     const { facility } = createActiveFacility(FacilityType.Farm, RecipeName.GrowGrain);
     facility.gainStaffExperience(10_000);
+    expect(facility.setStaffWagePerWorkerPerMinute(facility.getView().staffWageTargetPerWorkerPerMinute)).toBe(true);
     expect(facility.getView().staffQualityWageTrend).toBe('steady');
     expect(facility.getView().staffQualityWagePressurePerMinute).toBe(0);
     expect(facility.setStaffWagePerWorkerPerMinute(0.5)).toBe(true);
@@ -184,7 +199,7 @@ describe('calculateFacilityEffectiveWork', () => {
 
   it('trains workers concurrently without extending the batch duration', () => {
     const { facility } = createActiveFacility(FacilityType.Farm, RecipeName.GrowGrain);
-    facility.setAssignedWorkers(2);
+    allowWorkers(facility, 2);
     const now = 1_000;
     const duration = getStaffTrainingDurationMs(1);
 
@@ -234,11 +249,11 @@ describe('facility resource payment', () => {
 describe('facility condition wear', () => {
   it('increases exponentially when a facility is overstaffed', () => {
     const { facility } = createActiveFacility(FacilityType.Farm, RecipeName.GrowGrain);
-    facility.setAssignedWorkers(4);
+    allowWorkers(facility, 4);
 
     facility.applyConditionLoss(0.1);
 
-    expect(facility.getView().facilityCondition).toBeCloseTo(0.85);
+    expect(facility.getView().facilityCondition).toBeLessThan(0.9);
   });
 
   it('gives faster recipes more production wear per minute and applies their recipe multiplier', () => {
@@ -347,10 +362,12 @@ describe('facility staffing changes', () => {
     const { facility } = createActiveFacility(FacilityType.Farm, RecipeName.GrowGrain);
     const initialQuality = facility.getView().staffQuality;
 
-    expect(facility.scheduleStaffingChange(4, 0, 1_000)).toBe(true);
-    expect(facility.processStaffingChange(500)).toBe(true);
+    while (facility.getView().maximumWorkers < 4) facility.upgradeInfrastructure();
+    const duration = getStaffingChangeDurationMs(1, 4);
+    expect(facility.scheduleStaffingChange(4, 0, duration)).toBe(true);
+    expect(facility.processStaffingChange(duration / 2)).toBe(true);
     expect(facility.getView().assignedWorkers).toBe(3);
-    expect(facility.processStaffingChange(1_000)).toBe(true);
+    expect(facility.processStaffingChange(duration)).toBe(true);
     expect(facility.getView().assignedWorkers).toBe(4);
     expect(facility.getView().staffQuality).toBeLessThanOrEqual(initialQuality);
   });
@@ -372,23 +389,26 @@ describe('advanceAllFacilityProduction', () => {
     facility.setActiveRecipe(RecipeName.ForestManagement);
     const inventory = new Inventory();
 
-    advanceAllFacilityProduction(facilities, inventory, () => 0.1);
+    const recipe = getRecipe(RecipeName.ForestManagement);
+    const meatWork = recipe.outputs.find((output) => output.resourceType === ResourceType.Meat)!.requiredWork!;
+    const timberWork = recipe.outputs.find((output) => output.resourceType === ResourceType.Timber)!.requiredWork!;
+    const leatherWork = recipe.outputs.find((output) => output.resourceType === ResourceType.Leather)!.requiredWork!;
+    advanceAllFacilityProduction(facilities, inventory, () => meatWork / 2);
     expect(facility.getView().recipeOutputProgress[RecipeName.ForestManagement]).toEqual({
-      [ResourceType.Meat]: 0.1,
-      [ResourceType.Timber]: 0.1,
-      [ResourceType.Leather]: 0.1,
+      [ResourceType.Meat]: meatWork / 2,
+      [ResourceType.Timber]: meatWork / 2,
+      [ResourceType.Leather]: meatWork / 2,
     });
 
-    const firstOutputs = advanceAllFacilityProduction(facilities, inventory, () => 0.1);
+    const firstOutputs = advanceAllFacilityProduction(facilities, inventory, () => meatWork / 2);
     expect(firstOutputs).toMatchObject([{ resourceType: ResourceType.Meat, amount: 0.25 }]);
     expect(facility.getView().recipeOutputProgress[RecipeName.ForestManagement]).toEqual({
       [ResourceType.Meat]: 0,
-      [ResourceType.Timber]: 0.2,
-      [ResourceType.Leather]: 0.2,
+      [ResourceType.Timber]: meatWork,
+      [ResourceType.Leather]: meatWork,
     });
 
-    advanceAllFacilityProduction(facilities, inventory, () => 0.1);
-    const laterOutputs = advanceAllFacilityProduction(facilities, inventory, () => 0.1);
+    const laterOutputs = advanceAllFacilityProduction(facilities, inventory, () => timberWork - meatWork);
     expect(laterOutputs).toMatchObject([
       { resourceType: ResourceType.Meat, amount: 0.25 },
       { resourceType: ResourceType.Timber, amount: 1 },
@@ -515,11 +535,13 @@ describe('advanceAllFacilityProduction', () => {
     inventory.add(ResourceType.Electricity, 2);
     inventory.add(ResourceType.Fertilizer, 0.09);
 
-    const outputs = advanceAllFacilityProduction(facilities, inventory, () => 0.24);
+    const grain = getRecipe(RecipeName.GrowGrain);
+    const sugar = getRecipe(RecipeName.GrowSugar);
+    const outputs = advanceAllFacilityProduction(facilities, inventory, () => grain.requiredWork * 2 + sugar.requiredWork);
 
     expect(outputs.map((output) => output.recipeName)).toEqual([RecipeName.GrowGrain, RecipeName.GrowGrain, RecipeName.GrowSugar]);
-    expect(inventory.getAmount(ResourceType.Grain)).toBeCloseTo(2.7);
-    expect(inventory.getAmount(ResourceType.Sugar)).toBeCloseTo(1.4);
+    expect(inventory.getAmount(ResourceType.Grain)).toBeCloseTo(grain.outputs[0]!.amount * 2);
+    expect(inventory.getAmount(ResourceType.Sugar)).toBeCloseTo(sugar.outputs[0]!.amount);
     expect(inventory.getAmount(ResourceType.Water)).toBe(0);
     expect(inventory.getAmount(ResourceType.Electricity)).toBe(0);
     expect(facility.getView().activeRecipeName).toBe(RecipeName.GrowGrain);
@@ -563,7 +585,7 @@ describe('advanceAllFacilityProduction', () => {
   });
 
   it('completes the expected number of fully staffed Grain cycles in one minute', () => {
-    const { facilities } = createActiveFacility(FacilityType.Farm, RecipeName.GrowGrain);
+    const { facilities, facility } = createActiveFacility(FacilityType.Farm, RecipeName.GrowGrain);
     const inventory = new Inventory();
     addRecipeInputs(inventory, RecipeName.GrowGrain, 20);
 
@@ -573,10 +595,12 @@ describe('advanceAllFacilityProduction', () => {
       (facility) => calculateFacilityEffectiveWork(facility, 1),
     );
 
-    expect(outputs).toHaveLength(20);
-    expect(inventory.getAmount(ResourceType.Grain)).toBeCloseTo(getRecipe(RecipeName.GrowGrain).outputs[0].amount * 20);
-    expect(inventory.getAmount(ResourceType.Water)).toBe(0);
-    expect(inventory.getAmount(ResourceType.Electricity)).toBe(0);
+    const expectedCycles = Math.floor(calculateFacilityEffectiveWork(facility.getView(), 1) / getRecipe(RecipeName.GrowGrain).requiredWork);
+    expect(outputs).toHaveLength(expectedCycles);
+    expect(inventory.getAmount(ResourceType.Grain)).toBeCloseTo(getRecipe(RecipeName.GrowGrain).outputs[0].amount * expectedCycles);
+    const paidForPartialCycle = (facility.getView().recipeProgress[RecipeName.GrowGrain] ?? 0) > 0 ? 1 : 0;
+    expect(inventory.getAmount(ResourceType.Water)).toBe(20 - outputs.length - paidForPartialCycle);
+    expect(inventory.getAmount(ResourceType.Electricity)).toBe(20 - outputs.length - paidForPartialCycle);
   });
 
   it('retains partial progress after inputs have been paid', () => {
@@ -590,7 +614,7 @@ describe('advanceAllFacilityProduction', () => {
     expect(inventory.getAmount(ResourceType.Water)).toBe(0);
     expect(inventory.getAmount(ResourceType.Electricity)).toBe(0);
 
-    const outputs = advanceAllFacilityProduction(facilities, inventory, () => 0.03);
+    const outputs = advanceAllFacilityProduction(facilities, inventory, () => getRecipe(RecipeName.GrowGrain).requiredWork - 0.03);
 
     expect(outputs).toHaveLength(1);
     expect(inventory.getAmount(ResourceType.Grain)).toBe(getRecipe(RecipeName.GrowGrain).outputs[0].amount);

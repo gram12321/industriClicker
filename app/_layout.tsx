@@ -7,7 +7,7 @@ import { PaperProvider } from 'react-native-paper';
 import { useCompanySessionStore, useGameStore } from '@/game';
 import { saveCompanyGameSave } from '@/game/core/persistence';
 import { paperTheme } from '@/theme';
-import { IconTooltipProvider } from '@/ui/dashboard/components/IconTooltip';
+import { TooltipProvider } from '@/ui/dashboard/components/Tooltip';
 
 const ACTIVE_SAVE_BATCH_MS = 5_000;
 
@@ -135,9 +135,9 @@ export default function RootLayout() {
         <LocalSessionBootstrap>
           <CompanyGamePersistence>
             <ForegroundRealtimeClock />
-            <IconTooltipProvider>
+            <TooltipProvider>
               <Stack screenOptions={{ headerShown: false }} />
-            </IconTooltipProvider>
+            </TooltipProvider>
           </CompanyGamePersistence>
         </LocalSessionBootstrap>
       </PaperProvider>

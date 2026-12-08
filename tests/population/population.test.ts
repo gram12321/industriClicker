@@ -9,9 +9,9 @@ describe('population consumption', () => {
     const facilities = new FacilityCollection();
     facilities.build(FacilityType.Farm);
     const farm = facilities.getAll()[0];
-    expect(farm?.setAssignedWorkers(4)).toBe(true);
-    expect(farm?.scheduleStaffTraining(2, 0, 1_000)).toBe(true);
-    expect(getPopulationCount(facilities)).toBe(4);
+    expect(farm?.setAssignedWorkers(1)).toBe(true);
+    expect(farm?.scheduleStaffTraining(1, 0, 1_000)).toBe(true);
+    expect(getPopulationCount(facilities)).toBe(1);
   });
 
   it('uses the existing domain totals and one per-resource base catalogue', () => {
@@ -128,8 +128,8 @@ describe('population consumption', () => {
     const facilities = new FacilityCollection();
     facilities.build(FacilityType.Farm);
     const farm = facilities.getAll()[0];
-    expect(farm?.setAssignedWorkers(2)).toBe(true);
+    expect(farm?.setAssignedWorkers(1)).toBe(true);
     expect(farm?.setStaffWagePerWorkerPerMinute(2.5)).toBe(true);
-    expect(calculatePopulationTotalWagePayoutPerMinute(facilities)).toBe(5);
+    expect(calculatePopulationTotalWagePayoutPerMinute(facilities)).toBe(2.5);
   });
 });

@@ -10,7 +10,7 @@ import { colors } from '@/theme';
 import { formatCurrency, formatNumber } from '@/utils';
 import { GROUP_ICONS } from '@/icons';
 import { SectionHeading } from '@/ui/dashboard/components/DashboardPrimitives';
-import { TooltipResourceIcon } from '@/ui/dashboard/components/IconTooltip';
+import { TooltipResourceIcon } from '@/ui/dashboard/components/Tooltip';
 import { styles } from '@/ui/dashboard/helpers/dashboard.styles';
 import { PopulationExpenditureBreakdownChart } from './population/PopulationExpenditureBreakdownChart';
 

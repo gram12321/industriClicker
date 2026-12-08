@@ -22,7 +22,7 @@ import { colors } from '@/theme';
 import { ActiveProcessesOverlay, AdminDashboard, AchievementsView, CollectionDialog, ConstructionConfirmationTutorialDialog, ConstructionTutorialDialog, FacilityChoiceTutorialDialog, FirstFacilityTutorialDialog, GameViewContent, FacilityConstructionDialog, BuildFacilityTutorialDialog, IndustriPediaView, isDevAdminSurfaceAvailable, LeaderboardScreen, PopulationView, PrestigeDialog, ProfileScreen, ResearchView, SettingsScreen, styles, ProductionTutorialDialog, TutorialGuideDialog, LoginView, type GameViewId, type IndustriPediaSection } from '@/ui';
 import { InventoryTutorialDialog } from '@/ui/dashboard/components/dialog/TutorialDialog';
 import { formatCurrency, formatElapsedTime, formatNumber } from '@/utils';
-import { TooltipMaterialIcon } from '@/ui/dashboard/components/IconTooltip';
+import { TooltipMaterialIcon } from '@/ui/dashboard/components/Tooltip';
 import { useDashboardGameState } from '@/ui/dashboard/hooks/useDashboardGameState';
 import type { Recipe } from '@/game/recipes';
 import { getRecipe } from '@/game/recipes';

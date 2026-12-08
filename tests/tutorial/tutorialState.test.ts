@@ -30,8 +30,13 @@ describe('tutorial flow', () => {
     );
     expect(getTutorialStagePresentation({ kind: 'inventory' })).toMatchObject({
       flow: 'inventory',
-      progress: { step: 1, total: 1 },
+      progress: { step: 1, total: 2 },
       title: 'Inventory and markets',
+    });
+    expect(getTutorialStagePresentation({ kind: 'inventory-resource' })).toMatchObject({
+      flow: 'inventory',
+      progress: { step: 2, total: 2 },
+      title: 'Open a produced resource',
     });
     expect(getTutorialStagePresentation({ kind: 'welcome-production' })).toMatchObject({
       flow: 'welcome',
@@ -57,6 +62,7 @@ describe('tutorial flow', () => {
       { kind: 'first-facility-upgrades' },
       { kind: 'first-facility-inventory-transition' },
       { kind: 'inventory' },
+      { kind: 'inventory-resource' },
     ];
 
     expect(stages.map((stage) => getNextTutorialStage(stage)?.kind ?? null)).toEqual([
@@ -74,6 +80,7 @@ describe('tutorial flow', () => {
       'first-facility-upgrades',
       'first-facility-inventory-transition',
       'inventory',
+      'inventory-resource',
       null,
     ]);
     expect(getPreviousTutorialStage({ kind: 'first-facility-research' })).toEqual({ kind: 'first-facility-efficiency' });

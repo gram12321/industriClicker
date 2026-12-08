@@ -6,7 +6,7 @@ import { calculatePrestigeDecayDetails, normalizeCompanyPrestigeForPresentation,
 import { ACHIEVEMENT_DEFINITIONS } from '@/game/achievements';
 import { colors } from '@/theme';
 import { formatNumber, formatSigned, getColorClass, getNormalizedScoreLabel } from '@/utils';
-import { IconTooltipProvider, TooltipMaterialIcon, TooltipTextIcon } from '@/ui/dashboard/components/IconTooltip';
+import { TooltipProvider, TooltipMaterialIcon, TooltipTextIcon } from '@/ui/dashboard/components/Tooltip';
 
 type Filter = 'all' | 'company_balance' | 'company_assets' | 'sales_order' | 'achievement';
 type PrestigeEventGroup = {
@@ -41,7 +41,7 @@ export function PrestigeDialog({ facilityConditions = [], isOpen, onClose, summa
     setExpandedEventDetails((current) => toggleSetItem(current, eventId));
   };
 
-  return <Portal><IconTooltipProvider><Dialog dismissable onDismiss={onClose} style={styles.dialog} visible={isOpen}>
+  return <Portal><TooltipProvider><Dialog dismissable onDismiss={onClose} style={styles.dialog} visible={isOpen}>
     <Dialog.Title>Company prestige</Dialog.Title>
     <Dialog.Content><ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator style={[styles.dialogScroll, { maxHeight: Math.max(200, height - 190) }]}>
       <Text style={styles.description}>A record of your company’s standing. Prestige has no gameplay effect yet.</Text>
@@ -67,7 +67,7 @@ export function PrestigeDialog({ facilityConditions = [], isOpen, onClose, summa
       </View>
     </ScrollView></Dialog.Content>
     <Dialog.Actions><Button onPress={onClose}>Close</Button></Dialog.Actions>
-  </Dialog></IconTooltipProvider></Portal>;
+  </Dialog></TooltipProvider></Portal>;
 }
 
 function groupEvents(events: CompanyPrestigeSummary['events'], filter: Filter): PrestigeEventGroup[] {
