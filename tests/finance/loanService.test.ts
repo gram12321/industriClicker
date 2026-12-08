@@ -1,12 +1,55 @@
 import { describe, expect, it } from 'vitest';
 import { Finance, LENDER_TYPES, LOAN_TERMS, type LoanOffer } from '@/game/finance';
-import { calculate52CycleLoanCostRate, calculateLoanSearchEstimate } from '@/game/finance/loanService';
+import { calculate52CycleLoanCostRate, calculateCreditRating, calculateLoanApplicationWorkMs, calculateLoanLimitBreakdown, calculateLoanSearchEstimate, createInitialLenders, generateLoanOffers, quoteAdjustedLoanOffer } from '@/game/finance/loanService';
 
 function offer(id: string): LoanOffer {
   return { id, lenderId: id, lenderName: id, lenderType: 'bank', principal: 100, durationPeriods: 5, annualInterestRate: 0.06, periodicInterestRate: 0.06 / 52, paymentAmount: 21, originationFee: 0, totalRepayment: 105, totalInterest: 5, totalCost: 5, isAvailable: true, unavailableReason: null, paymentIntervalMs: 60_000 };
 }
 
 describe('lender searches', () => {
+  function searchFixture() {
+    const lenders = createInitialLenders();
+    const creditRating = calculateCreditRating({ cash: 100_000, totalAssets: 100_000, fixedAssets: 0, totalDebt: 0, companyAgeMs: 0, transactions: [], onTimePayments: 0, missedPayments: 0, paidOffLoans: 0, defaults: 0 });
+    const limitBreakdown = calculateLoanLimitBreakdown(lenders, 100_000, creditRating.score, []);
+    const criteria = { lenderTypes: [] as typeof LENDER_TYPES[number][], amountMin: 1_000, amountMax: 10_000, durationMinPeriods: 20, durationMaxPeriods: 100, offerCount: 3 };
+    return { lenders, creditRating, limitBreakdown, criteria, economyPhase: 'stable' as const };
+  }
+
+  it('reproduces a seeded search while allowing subsequent searches to differ', () => {
+    const input = searchFixture();
+    const first = generateLoanOffers({ ...input, searchNumber: 1 });
+    expect(first).toHaveLength(3);
+    expect(generateLoanOffers({ ...input, searchNumber: 1 })).toEqual(first);
+    expect(generateLoanOffers({ ...input, searchNumber: 2 })).not.toEqual(first);
+  });
+
+  it('requotes adjusted terms and requires more application work for adjustments', () => {
+    const input = searchFixture();
+    const original = generateLoanOffers({ ...input, searchNumber: 1 })[0];
+    const lender = input.lenders.find((item) => item.id === original.lenderId)!;
+    const limit = input.limitBreakdown.lenderBreakdowns.find((item) => item.lenderId === lender.id)!;
+    const principal = Math.min(original.principal + 100, lender.maxLoanAmount, limit.availableLimit);
+    const adjusted = quoteAdjustedLoanOffer({ offer: original, lender, limit, creditRating: input.creditRating, economyPhase: input.economyPhase, principal, durationPeriods: original.durationPeriods });
+    expect(adjusted).not.toBeNull();
+    expect(adjusted!.principal).toBe(principal);
+    expect(adjusted!.paymentAmount).not.toBe(original.paymentAmount);
+    expect(calculateLoanApplicationWorkMs(original, adjusted!)).toBeGreaterThan(calculateLoanApplicationWorkMs(original, original));
+    expect(quoteAdjustedLoanOffer({ offer: original, lender, limit, creditRating: input.creditRating, economyPhase: input.economyPhase, principal: limit.availableLimit + 1, durationPeriods: original.durationPeriods })).toBeNull();
+    expect(quoteAdjustedLoanOffer({ offer: original, lender, limit, creditRating: input.creditRating, economyPhase: input.economyPhase, principal: original.principal, durationPeriods: lender.maxDurationPeriods + 1 })).toBeNull();
+  });
+
+  it('persists in-flight application progress and completes only after the remaining work', () => {
+    const finance = new Finance();
+    const selected = offer('application');
+    finance.completeLoanSearch([selected], 1, 0);
+    expect(finance.startLoanApplication(selected, 10_000).success).toBe(true);
+    expect(finance.advanceLoanApplication(4_000)).toBeNull();
+    const restored = Finance.fromSnapshot(finance.toSnapshot());
+    expect(restored.getActiveLoanApplication()).toEqual(finance.getActiveLoanApplication());
+    expect(restored.advanceLoanApplication(5_999)).toBeNull();
+    expect(restored.advanceLoanApplication(1)).toEqual(selected);
+    expect(restored.advanceLoanApplication(1)).toBeNull();
+  });
   it('normalizes fee-inclusive loan costs to 52 payment cycles', () => {
     const periodicRate = 0.06 / 52;
     const paymentAmount = 100 * periodicRate * (1 + periodicRate) ** 52 / ((1 + periodicRate) ** 52 - 1);

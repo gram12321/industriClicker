@@ -116,6 +116,7 @@ export const LENDER_SEARCH_CONFIG = {
   maximumTypeFilterWorkBonus: 0.5,
   quickloanOnlyWorkMultiplier: 0.35,
 } as const;
+export const LOAN_APPLICATION_CONFIG = { quickloanBaseWorkMs: 10_000, regularBaseWorkMs: 60_000, adjustmentWorkMultiplier: 20 } as const;
 export const ECONOMY_PHASES = ['crash', 'recession', 'stable', 'expansion', 'boom'] as const;
 export type EconomyPhase = (typeof ECONOMY_PHASES)[number];
 /** Ordered, normalized presentation score for the named economy phases. */

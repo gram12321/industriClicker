@@ -1,4 +1,4 @@
-import { ADVANCED_LOAN_CONFIG, COMPANY_STABILITY_CONFIG, CREDIT_GRADE_THRESHOLDS, CREDIT_RATING_CONFIG, ECONOMY_INTEREST_MULTIPLIERS, LENDER_NAME_POOLS, LENDER_OFFER_CONFIG, LENDER_SEARCH_CONFIG, LENDER_TYPE_CONFIG, LOAN_COST_COMPARISON_CYCLES, LOAN_PAYMENT_INTERVAL_MS, LOAN_TERMS, type EconomyPhase, type LenderType } from './financeConstants';
+import { ADVANCED_LOAN_CONFIG, COMPANY_STABILITY_CONFIG, CREDIT_GRADE_THRESHOLDS, CREDIT_RATING_CONFIG, ECONOMY_INTEREST_MULTIPLIERS, LENDER_NAME_POOLS, LENDER_OFFER_CONFIG, LENDER_SEARCH_CONFIG, LOAN_APPLICATION_CONFIG, LENDER_TYPE_CONFIG, LOAN_COST_COMPARISON_CYCLES, LOAN_PAYMENT_INTERVAL_MS, LOAN_TERMS, type EconomyPhase, type LenderType } from './financeConstants';
 import type { FinanceTransaction, Loan, LoanOffer } from './finance';
 
 export type Lender = {
@@ -148,9 +148,31 @@ export function calculateLoanSearchEstimate(criteria: LoanSearchCriteria, totalL
   const workRequiredMs = Math.max(1_000, Math.round(LENDER_SEARCH_CONFIG.baseWorkMs * complexity * (quickloanOnly ? LENDER_SEARCH_CONFIG.quickloanOnlyWorkMultiplier : 1)));
   return { cost, workRequiredMs, offerMultiplier, lenderTypeMultiplier, amountRangeMultiplier, durationRangeMultiplier };
 }
-export function generateLoanOffers(input: { lenders: readonly Lender[]; limitBreakdown: LoanLimitBreakdown; creditRating: CreditRating; economyPhase: EconomyPhase; criteria: LoanSearchCriteria }): LoanOffer[] {
-  const types = input.criteria.lenderTypes.length > 0 ? new Set(input.criteria.lenderTypes) : new Set(input.lenders.map((lender) => lender.type)); const byLender = new Map(input.limitBreakdown.lenderBreakdowns.map((entry) => [entry.lenderId, entry]));
-  return input.lenders.filter((lender) => types.has(lender.type)).map((lender) => { const limit = byLender.get(lender.id); if (!limit) return null; const minimum = Math.max(lender.minLoanAmount, input.criteria.amountMin); const maximum = Math.min(lender.maxLoanAmount, input.criteria.amountMax, limit.availableLimit); const minTerm = Math.max(lender.minDurationPeriods, input.criteria.durationMinPeriods); const maxTerm = Math.min(lender.maxDurationPeriods, input.criteria.durationMaxPeriods); if (minimum > maximum || minTerm > maxTerm) return null; return offerForLender(lender, Math.floor((minimum + maximum) / 2), Math.floor((minTerm + maxTerm) / 2), input.creditRating.score, input.economyPhase, limit); }).filter((offer): offer is LoanOffer => offer !== null).sort((left, right) => (left.isAvailable === right.isAvailable ? left.totalCost - right.totalCost : left.isAvailable ? -1 : 1)).slice(0, clamp(Math.floor(input.criteria.offerCount), 1, LENDER_OFFER_CONFIG.maximumOfferCount));
+export function quoteAdjustedLoanOffer(input: { offer: LoanOffer; lender: Lender; limit: LenderLoanLimitBreakdown; creditRating: CreditRating; economyPhase: EconomyPhase; principal: number; durationPeriods: number }): LoanOffer | null {
+  const { offer, lender, limit, creditRating, economyPhase, principal, durationPeriods } = input;
+  if (offer.lenderId !== lender.id || limit.lenderId !== lender.id || !limit.isAvailable || !Number.isInteger(principal) || !Number.isInteger(durationPeriods) || principal < lender.minLoanAmount || principal > Math.min(lender.maxLoanAmount, limit.availableLimit) || durationPeriods < lender.minDurationPeriods || durationPeriods > lender.maxDurationPeriods) return null;
+  return { ...offerForLender(lender, principal, durationPeriods, creditRating.score, economyPhase, limit), id: offer.id };
+}
+
+export function calculateLoanApplicationWorkMs(original: LoanOffer, adjusted: LoanOffer): number {
+  const base = original.lenderType === 'quickloan' ? LOAN_APPLICATION_CONFIG.quickloanBaseWorkMs : LOAN_APPLICATION_CONFIG.regularBaseWorkMs;
+  const adjustment = Math.abs(adjusted.principal - original.principal) / Math.max(1, original.principal) + Math.abs(adjusted.durationPeriods - original.durationPeriods) / Math.max(1, original.durationPeriods);
+  return Math.round(base * (1 + adjustment * LOAN_APPLICATION_CONFIG.adjustmentWorkMultiplier));
+}
+
+export function generateLoanOffers(input: { lenders: readonly Lender[]; limitBreakdown: LoanLimitBreakdown; creditRating: CreditRating; economyPhase: EconomyPhase; criteria: LoanSearchCriteria; searchNumber?: number }): LoanOffer[] {
+  const types = input.criteria.lenderTypes.length > 0 ? new Set(input.criteria.lenderTypes) : new Set(input.lenders.map((lender) => lender.type));
+  const byLender = new Map(input.limitBreakdown.lenderBreakdowns.map((entry) => [entry.lenderId, entry]));
+  const random = seededRandom(input.searchNumber ?? 1);
+  const candidates = input.lenders.filter((lender) => types.has(lender.type)).map((lender) => {
+    const limit = byLender.get(lender.id); if (!limit) return null;
+    const minimum = Math.max(lender.minLoanAmount, input.criteria.amountMin); const maximum = Math.min(lender.maxLoanAmount, input.criteria.amountMax, limit.availableLimit);
+    const minTerm = Math.max(lender.minDurationPeriods, input.criteria.durationMinPeriods); const maxTerm = Math.min(lender.maxDurationPeriods, input.criteria.durationMaxPeriods);
+    if (minimum > maximum || minTerm > maxTerm) return null;
+    return offerForLender(lender, Math.floor((minimum + maximum) / 2), Math.floor((minTerm + maxTerm) / 2), input.creditRating.score, input.economyPhase, limit);
+  }).filter((offer): offer is LoanOffer => offer !== null);
+  for (let i = candidates.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [candidates[i], candidates[j]] = [candidates[j], candidates[i]]; }
+  return candidates.slice(0, clamp(Math.floor(input.criteria.offerCount), 1, LENDER_OFFER_CONFIG.maximumOfferCount));
 }
 
 /** Rechecks saved quotes after debt changes without replacing the search results. */

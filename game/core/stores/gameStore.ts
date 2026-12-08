@@ -1,4 +1,4 @@
-import { ECONOMY_TRANSITION, Finance, LOAN_COLLECTION, buildFinanceStatementData, calculateAssets, calculateFacilityAssetValue, calculateLoanSearchEstimate, generateLoanOffers, getEconomyStaffWageMultiplier, LENDER_TYPES, refreshLoanOfferAvailability, type LoanOffer, type LoanSearchCriteria } from '@/game/finance';
+import { ECONOMY_TRANSITION, Finance, LOAN_COLLECTION, buildFinanceStatementData, calculateAssets, calculateFacilityAssetValue, calculateLoanSearchEstimate, calculateLoanApplicationWorkMs, quoteAdjustedLoanOffer, generateLoanOffers, getEconomyStaffWageMultiplier, LENDER_TYPES, refreshLoanOfferAvailability, type LoanOffer, type LoanSearchCriteria } from '@/game/finance';
 import { Inventory, ResourceFlowLedger } from '@/game/inventory';
 import { FACILITIES, FACILITY_MAX_INFRASTRUCTURE_LEVEL, FacilityCollection, FacilityMaintenanceStatistics, FacilityType, advanceAllFacilityProduction, calculateFacilityEffectiveWork, calculateFacilityProductionMaintenanceCost, FACILITY_PASSIVE_CONDITION_LOSS_PER_MINUTE, FACILITY_REPAIR_DURATION_PER_CONDITION_MS, getFacilityConstructionCosts, getFacilityDefaultSize, getFacilityDefinition, getFacilityMissingInputs, getFacilityMaterialQuantityForUnits, getFacilityMarketMaterialQuantityForUnits, getMissingFacilityMaterials, getFacilityProductionCycleInputs, getFacilityRepairCost, getFacilityUpgradeCost, getFacilityUpgradeResourceRequirements, getStaffingChangeCost, getStaffingChangeDurationMs, getStaffTrainingCost, getStaffTrainingDurationMs, isValidFacilitySize, type FacilityUpgradeKind } from '@/game/facilities';
 import { calculateOutputQuality, calculateProductionMaxQ } from '@/game/quality';
@@ -85,7 +85,7 @@ type GameState = {
   getResearchAvailability: (projectId: ResearchProjectId) => ResearchAvailability;
   startResearch: (projectId: ResearchProjectId) => boolean;
   cancelResearch: (projectId: ResearchProjectId) => boolean;
-  acceptLoanOffer: (offer: LoanOffer) => boolean;
+  acceptLoanOffer: (offer: LoanOffer, principal: number, durationPeriods: number) => boolean;
   removeUnavailableLoanOffers: () => number;
   removeLoanOffer: (offerId: string) => boolean;
   startLoanSearch: (criteria: LoanSearchCriteria) => { success: boolean; reason?: string };
@@ -1075,7 +1075,21 @@ export const useGameStore = create<GameState>((set, get) => {
     if (financeForLoanProcessing.getActiveLoanSearch() || completedSearchCriteria) financeChanged = true;
     if (completedSearchCriteria) {
       const report = buildFinanceStatementData({ achievements: get().achievements, companyStartedAtGameTimeMs: get().companyStartedAtGameTimeMs, currentGameTimeMs: nextGameTimeMs, facilities, finance: financeForLoanProcessing, inventory, market: market ?? get().market, period: 'all-time', research });
-      financeForLoanProcessing.completeLoanSearch(generateLoanOffers({ lenders: financeForLoanProcessing.getLenders(), limitBreakdown: report.loanLimitBreakdown, creditRating: report.creditRating, economyPhase: financeForLoanProcessing.getEconomyPhase(), criteria: completedSearchCriteria }), completedSearchCriteria.offerCount, nextGameTimeMs);
+      financeForLoanProcessing.completeLoanSearch(generateLoanOffers({ lenders: financeForLoanProcessing.getLenders(), limitBreakdown: report.loanLimitBreakdown, creditRating: report.creditRating, economyPhase: financeForLoanProcessing.getEconomyPhase(), searchNumber: financeForLoanProcessing.getLoanSearchNumber(), criteria: completedSearchCriteria }), completedSearchCriteria.offerCount, nextGameTimeMs);
+    }
+    const applicationInProgress = financeForLoanProcessing.getActiveLoanApplication();
+    const completedApplication = financeForLoanProcessing.advanceLoanApplication(elapsedMs);
+    let loanApplicationCompleted = false;
+    if (applicationInProgress) financeChanged = true;
+    if (completedApplication) {
+      const report = buildFinanceStatementData({ achievements: get().achievements, companyStartedAtGameTimeMs: get().companyStartedAtGameTimeMs, currentGameTimeMs: nextGameTimeMs, facilities, finance: financeForLoanProcessing, inventory, market: market ?? get().market, period: 'all-time', research });
+      const limit = report.loanLimitBreakdown.lenderBreakdowns.find((item) => item.lenderId === completedApplication.lenderId);
+      if (limit?.isAvailable && completedApplication.principal <= limit.availableLimit) {
+        loanApplicationCompleted = !!financeForLoanProcessing.completeLoanApplication(completedApplication, nextGameTimeMs);
+      }
+      financeForLoanProcessing.setLoanApplicationResult(completedApplication.lenderName, loanApplicationCompleted);
+      const updatedReport = buildFinanceStatementData({ achievements: get().achievements, companyStartedAtGameTimeMs: get().companyStartedAtGameTimeMs, currentGameTimeMs: nextGameTimeMs, facilities, finance: financeForLoanProcessing, inventory, market: market ?? get().market, period: 'all-time', research });
+      financeForLoanProcessing.refreshLoanSearchOffers(refreshLoanOfferAvailability(financeForLoanProcessing.getLoanSearchOffers(), updatedReport.loanLimitBreakdown));
     }
     if (financeChanged) marketFinance = financeForLoanProcessing;
     let prestige = get().prestige;
@@ -1146,6 +1160,7 @@ export const useGameStore = create<GameState>((set, get) => {
     }
 
     const achievementCategories: AchievementCategory[] = [];
+    if (loanApplicationCompleted) achievementCategories.push('finance', 'prestige');
     if (producedOutput) {
       achievementCategories.push('production');
     }
@@ -1221,35 +1236,19 @@ export const useGameStore = create<GameState>((set, get) => {
     get().advanceRealtime(Date.now());
     return get().advanceGameTime(REALTIME_WORK_MINUTE_MS) > 0;
   },
-  acceptLoanOffer: (offer) => {
+  acceptLoanOffer: (offer, principal, durationPeriods) => {
     get().advanceRealtime(Date.now());
     const state = get();
     const finance = state.finance.clone();
-    const selectedOffer = finance.getLoanSearchOffers().find((candidate) => candidate.id === offer.id);
-    if (!selectedOffer) return false;
+    const original = finance.getLoanSearchOffers().find((candidate) => candidate.id === offer.id);
+    if (!original) return false;
     const report = buildFinanceStatementData({ achievements: state.achievements, companyStartedAtGameTimeMs: state.companyStartedAtGameTimeMs, currentGameTimeMs: state.lastProcessedAtMs, facilities: state.facilities, finance, inventory: state.inventory, market: state.market, period: 'all-time', research: state.research });
-    const lenderLimit = report.loanLimitBreakdown.lenderBreakdowns.find((candidate) => candidate.lenderId === selectedOffer.lenderId);
-    if (!lenderLimit?.isAvailable || selectedOffer.principal > lenderLimit.availableLimit) return false;
-    if (!finance.acceptLoan(selectedOffer, state.lastProcessedAtMs)) return false;
-    const refreshedReport = buildFinanceStatementData({ achievements: state.achievements, companyStartedAtGameTimeMs: state.companyStartedAtGameTimeMs, currentGameTimeMs: state.lastProcessedAtMs, facilities: state.facilities, finance, inventory: state.inventory, market: state.market, period: 'all-time', research: state.research });
-    finance.refreshLoanSearchOffers(refreshLoanOfferAvailability(finance.getLoanSearchOffers(), refreshedReport.loanLimitBreakdown));
-    const prestige = state.prestige.clone();
-    syncCompanyBalancePrestige(prestige, finance, state.lastProcessedAtMs);
-    syncCompanyAssetsPrestige(prestige, { finance, inventory: state.inventory, market: state.market, facilities: state.facilities, research: state.research }, state.lastProcessedAtMs);
-    const achievementResult = applyAchievementUnlocks({
-      achievements: state.achievements,
-      facilityMaintenance: state.facilityMaintenance,
-      resourceFlow: state.resourceFlow,
-      facilities: state.facilities,
-      finance,
-      salesOrders: state.salesOrders,
-      prestige,
-      companyStartedAtGameTimeMs: state.companyStartedAtGameTimeMs,
-      currentGameTimeMs: state.lastProcessedAtMs,
-      categories: ['finance', 'prestige'],
-      inventory: state.inventory,
-    });
-    set({ finance, ...achievementResult });
+    const lender = finance.getLenders().find((item) => item.id === original.lenderId);
+    const limit = report.loanLimitBreakdown.lenderBreakdowns.find((item) => item.lenderId === original.lenderId);
+    if (!lender || !limit) return false;
+    const quote = quoteAdjustedLoanOffer({ offer: original, lender, limit, creditRating: report.creditRating, economyPhase: finance.getEconomyPhase(), principal, durationPeriods });
+    if (!quote || !finance.startLoanApplication(quote, calculateLoanApplicationWorkMs(original, quote)).success) return false;
+    set({ finance });
     return true;
   },
   removeUnavailableLoanOffers: () => {
