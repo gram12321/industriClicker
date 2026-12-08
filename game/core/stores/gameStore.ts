@@ -1,6 +1,6 @@
-import { ECONOMY_TRANSITION, Finance, LOAN_COLLECTION, buildFinanceStatementData, calculateAssets, calculateFacilityAssetValue, calculateLoanSearchEstimate, generateLoanOffers, getEconomyStaffWageMultiplier, LENDER_TYPES, refreshLoanOfferAvailability, type LoanOffer, type LoanSearchCriteria } from '@/game/finance';
+import { ECONOMY_TRANSITION, Finance, calculateAssets, calculateFacilityAssetValue } from '@/game/finance';
 import { Inventory, ResourceFlowLedger } from '@/game/inventory';
-import { FACILITIES, FACILITY_MAX_INFRASTRUCTURE_LEVEL, FacilityCollection, FacilityMaintenanceStatistics, FacilityType, advanceAllFacilityProduction, calculateFacilityEffectiveWork, calculateFacilityProductionMaintenanceCost, FACILITY_PASSIVE_CONDITION_LOSS_PER_MINUTE, FACILITY_REPAIR_DURATION_PER_CONDITION_MS, getFacilityConstructionCosts, getFacilityDefaultSize, getFacilityDefinition, getFacilityMissingInputs, getFacilityMaterialQuantityForUnits, getFacilityMarketMaterialQuantityForUnits, getMissingFacilityMaterials, getFacilityProductionCycleInputs, getFacilityRepairCost, getFacilityUpgradeCost, getFacilityUpgradeResourceRequirements, getStaffingChangeCost, getStaffingChangeDurationMs, getStaffTrainingCost, getStaffTrainingDurationMs, isValidFacilitySize, type FacilityUpgradeKind } from '@/game/facilities';
+import { FACILITIES, FACILITY_MAX_INFRASTRUCTURE_LEVEL, FACILITY_SALE_RECOVERY_RATE, FacilityCollection, FacilityMaintenanceStatistics, FacilityType, advanceAllFacilityProduction, calculateFacilityEffectiveWork, calculateFacilityProductionMaintenanceCost, FACILITY_PASSIVE_CONDITION_LOSS_PER_MINUTE, FACILITY_REPAIR_DURATION_PER_CONDITION_MS, getFacilityConstructionCosts, getFacilityDefaultSize, getFacilityDefinition, getFacilityMissingInputs, getFacilityMaterialQuantityForUnits, getFacilityMarketMaterialQuantityForUnits, getMissingFacilityMaterials, getFacilityProductionCycleInputs, getFacilityRepairCost, getFacilityUpgradeCost, getFacilityUpgradeResourceRequirements, isValidFacilitySize, type FacilityUpgradeKind } from '@/game/facilities';
 import { calculateOutputQuality, calculateProductionMaxQ } from '@/game/quality';
 import { getRecipe, type RecipeName } from '@/game/recipes';
 import { RESOURCE_TYPES, ResourceType } from '@/game/resources';
@@ -9,7 +9,6 @@ import { GAME_SNAPSHOT_FORMAT_VERSION, type GameSnapshot } from '@/game/core/sta
 import { BASE_WORK_PER_MINUTE, FOREGROUND_SIMULATION_STEP_MS, REALTIME_WORK_MINUTE_MS, calculateRealtimeAdvance } from '@/game/core/time';
 import { SALES_ORDER_MINIMUM_COMPANY_VALUE_CAP, SalesOrders, calculateSalesOrderAcquisitionDetails, calculateSalesOrderInventoryValueReadiness, getOfferableSalesOrderResourceTypes, getSalesOrderAcquisitionStatus as getSalesOrderAcquisitionStatusForState, type SalesOrderAcquisitionStatus } from '@/game/sales';
 import { AchievementLedger, createAchievementEvaluationContext, evaluateAchievementUnlocks, type AchievementCategory } from '@/game/achievements';
-import { PopulationLedger, settlePopulationLocalMarketDemand } from '@/game/population';
 
 import { PrestigeLedger, PRESTIGE_FOREGROUND_HOUR_MS, calculateCompanyAssetsPrestige, calculateCompanyBalancePrestige, calculateCompanyPrestigeSummary, calculateFacilityConditionPrestige } from '@/game/prestige';
 import { evaluateGateRequirements, type GateContext, type GateEvaluation } from '@/game/gates';
@@ -31,7 +30,6 @@ export type ResearchAvailability = GateEvaluation & {
 export type { SalesOrderAcquisitionStatus } from '@/game/sales';
 
 type GameState = {
-  population: PopulationLedger;
   finance: Finance;
   inventory: Inventory;
   resourceFlow: ResourceFlowLedger;
@@ -67,10 +65,6 @@ type GameState = {
   setFacilityProductionCycle: (facilityId: string, recipeNames: readonly RecipeName[]) => boolean;
   setFacilityOptionalInputEnabled: (facilityId: string, recipeName: RecipeName, resourceType: ResourceType, enabled: boolean) => boolean;
   setFacilityProductionActive: (facilityId: string, active: boolean) => boolean;
-  setFacilityWorkers: (facilityId: string, workerCount: number) => boolean;
-  setFacilityStaffWage: (facilityId: string, wagePerWorkerPerMinute: number) => boolean;
-  setFacilityStaffing: (facilityId: string, workerCount: number, wagePerWorkerPerMinute: number) => boolean;
-  trainFacilityStaff: (facilityId: string, workerCount: number) => boolean;
   setFacilityAutoRepair: (facilityId: string, enabled: boolean, threshold: number, target: number) => boolean;
   repairFacility: (facilityId: string, targetCondition?: number) => boolean;
   upgradeFacility: (facilityId: string, upgradeKind: FacilityUpgradeKind) => boolean;
@@ -85,14 +79,6 @@ type GameState = {
   getResearchAvailability: (projectId: ResearchProjectId) => ResearchAvailability;
   startResearch: (projectId: ResearchProjectId) => boolean;
   cancelResearch: (projectId: ResearchProjectId) => boolean;
-  acceptLoanOffer: (offer: LoanOffer) => boolean;
-  removeUnavailableLoanOffers: () => number;
-  removeLoanOffer: (offerId: string) => boolean;
-  startLoanSearch: (criteria: LoanSearchCriteria) => { success: boolean; reason?: string };
-  makeExtraLoanPayment: (loanId: string) => { success: boolean; reason?: string };
-  repayLoanInFull: (loanId: string) => { success: boolean; reason?: string };
-  acknowledgeCollectionNotice: (noticeId: string) => boolean;
-  acceptDebtRestructure: () => { success: boolean; reason?: string };
   resetRealtimeClock: (nowMs: number) => void;
   createSnapshot: () => GameSnapshot;
   restoreSnapshot: (snapshot: GameSnapshot) => void;
@@ -111,8 +97,7 @@ function syncCompanyBalancePrestige(
 
 function syncCompanyAssetsPrestige(prestige: PrestigeLedger, input: { finance: Finance; inventory: Inventory; market: Market; facilities: FacilityCollection; research: ResearchLedger }, currentGameTimeMs: number): void {
   const assets = calculateAssets(input);
-  const liabilities = input.finance.getLoans().filter((loan) => loan.status !== 'repaid').reduce((total, loan) => total + loan.remainingBalance, 0);
-  prestige.syncCompanyAssets(calculateCompanyAssetsPrestige({ assetBookValue: assets.totalAssets, liabilities }), currentGameTimeMs);
+  prestige.syncCompanyAssets(calculateCompanyAssetsPrestige({ assetBookValue: assets.totalAssets }), currentGameTimeMs);
 }
 
 function syncFacilityConditionPrestige(prestige: PrestigeLedger, facilities: FacilityCollection, currentGameTimeMs: number): void {
@@ -122,7 +107,7 @@ function syncFacilityConditionPrestige(prestige: PrestigeLedger, facilities: Fac
 function createStartingPrestige(finance: Finance, currentGameTimeMs: number): PrestigeLedger {
   const prestige = new PrestigeLedger();
   syncCompanyBalancePrestige(prestige, finance, currentGameTimeMs);
-  prestige.syncCompanyAssets(calculateCompanyAssetsPrestige({ assetBookValue: finance.getBalance(), liabilities: 0 }), currentGameTimeMs);
+  prestige.syncCompanyAssets(calculateCompanyAssetsPrestige({ assetBookValue: finance.getBalance() }), currentGameTimeMs);
   return prestige;
 }
 
@@ -248,7 +233,6 @@ export function createStartingGameSnapshot(nowMs = Date.now()): GameSnapshot {
   inventory.setAmount(ResourceType.IndustrialMachines, STANDARD_START_INDUSTRIAL_MACHINES);
   return {
     formatVersion: GAME_SNAPSHOT_FORMAT_VERSION,
-    population: new PopulationLedger().toSnapshot(),
     finance: finance.toSnapshot(),
     inventory: inventory.toSnapshot(),
     resourceFlow: new ResourceFlowLedger().toSnapshot(),
@@ -324,7 +308,6 @@ export const useGameStore = create<GameState>((set, get) => {
   const initialFinance = new Finance();
 
   return ({
-  population: new PopulationLedger(),
   finance: initialFinance,
   inventory: new Inventory(),
   resourceFlow: new ResourceFlowLedger(),
@@ -513,8 +496,8 @@ export const useGameStore = create<GameState>((set, get) => {
     if (!facility) return false;
     const finance = get().finance.clone();
     const bookValue = calculateFacilityAssetValue(facility, get().market, finance);
-    const proceeds = bookValue * LOAN_COLLECTION.voluntaryFacilitySaleRate;
-    if (!finance.applyTransaction({ amount: proceeds, description: `Sold ${facility.getView().displayName}`, detailLines: [`Book value: €${bookValue.toFixed(2)}`, `Sale recovery: ${Math.round(LOAN_COLLECTION.voluntaryFacilitySaleRate * 100)}%`], kind: 'investing', source: 'facility-sale', occurredAtGameTimeMs: get().lastProcessedAtMs }) || !facilities.destroy(facilityId)) return false;
+    const proceeds = bookValue * FACILITY_SALE_RECOVERY_RATE;
+    if (!finance.applyTransaction({ amount: proceeds, description: `Sold ${facility.getView().displayName}`, detailLines: [`Book value: €${bookValue.toFixed(2)}`, `Sale recovery: ${Math.round(FACILITY_SALE_RECOVERY_RATE * 100)}%`], kind: 'investing', source: 'facility-sale', occurredAtGameTimeMs: get().lastProcessedAtMs }) || !facilities.destroy(facilityId)) return false;
     const prestige = get().prestige.clone();
     syncCompanyBalancePrestige(prestige, finance, get().lastProcessedAtMs);
     syncCompanyAssetsPrestige(prestige, { finance, inventory: get().inventory, market: get().market, facilities, research: get().research }, get().lastProcessedAtMs);
@@ -563,67 +546,6 @@ export const useGameStore = create<GameState>((set, get) => {
     }
 
     set({ facilities });
-    return true;
-  },
-  setFacilityWorkers: (facilityId, workerCount) => {
-    get().advanceRealtime(Date.now());
-    const facilities = get().facilities.clone();
-    const facility = facilities.get(facilityId);
-
-    if (!facility || facility.getView().pendingStaffingChange) {
-      return false;
-    }
-    const currentWorkers = facility.getView().assignedWorkers;
-    const workerDifference = Math.abs(workerCount - currentWorkers);
-    if (!Number.isInteger(workerCount) || workerCount < 0 || workerDifference === 0) return false;
-    const isHiring = workerCount > currentWorkers;
-    const wage = facility.getView().staffWagePerWorkerPerMinute;
-    const cost = getStaffingChangeCost(currentWorkers, workerCount, wage);
-    const duration = getStaffingChangeDurationMs(currentWorkers, workerCount);
-    const finance = get().finance.clone();
-    if (!finance.applyTransaction({ amount: -cost, description: `${isHiring ? 'Hiring' : 'Severance'} for ${facility.getView().displayName}`, detailLines: [`Workers: ${workerDifference}`, `Completes in ${(duration / 60_000).toFixed(2)} min`], facilityAccounting: { facilityId, classification: 'staffing', historicalValue: cost }, kind: 'operating', source: 'facility-staffing', occurredAtGameTimeMs: get().lastProcessedAtMs }) || !facility.scheduleStaffingChange(workerCount, get().lastProcessedAtMs, get().lastProcessedAtMs + duration)) return false;
-    set({ facilities, finance });
-    return true;
-  },
-  setFacilityStaffWage: (facilityId, wagePerWorkerPerMinute) => {
-    get().advanceRealtime(Date.now());
-    const facilities = get().facilities.clone();
-    const facility = facilities.get(facilityId);
-
-    if (!facility || !facility.setStaffWagePerWorkerPerMinute(wagePerWorkerPerMinute)) {
-      return false;
-    }
-
-    set({ facilities });
-    return true;
-  },
-  setFacilityStaffing: (facilityId, workerCount, wagePerWorkerPerMinute) => {
-    get().advanceRealtime(Date.now());
-    const facilities = get().facilities.clone();
-    const facility = facilities.get(facilityId);
-    if (!facility || !Number.isInteger(workerCount) || workerCount < 0 || !facility.setStaffWagePerWorkerPerMinute(wagePerWorkerPerMinute)) return false;
-    const currentWorkers = facility.getView().assignedWorkers;
-    if (workerCount === currentWorkers) { set({ facilities }); return true; }
-    const cost = getStaffingChangeCost(currentWorkers, workerCount, wagePerWorkerPerMinute);
-    const duration = getStaffingChangeDurationMs(currentWorkers, workerCount);
-    const finance = get().finance.clone();
-    const isHiring = workerCount > currentWorkers;
-    if (!finance.applyTransaction({ amount: -cost, description: `${isHiring ? 'Hiring' : 'Severance'} for ${facility.getView().displayName}`, detailLines: [`Workers: ${Math.abs(workerCount - currentWorkers)}`, `Completes in ${(duration / 60_000).toFixed(2)} min`], facilityAccounting: { facilityId, classification: 'staffing', historicalValue: cost }, kind: 'operating', source: 'facility-staffing', occurredAtGameTimeMs: get().lastProcessedAtMs }) || !facility.scheduleStaffingChange(workerCount, get().lastProcessedAtMs, get().lastProcessedAtMs + duration)) return false;
-    set({ facilities, finance });
-    return true;
-  },
-  trainFacilityStaff: (facilityId, workerCount) => {
-    get().advanceRealtime(Date.now());
-    const facilities = get().facilities.clone();
-    const facility = facilities.get(facilityId);
-    if (!facility || !Number.isInteger(workerCount) || workerCount <= 0) return false;
-    const view = facility.getView();
-    const duration = getStaffTrainingDurationMs(workerCount);
-    const cost = getStaffTrainingCost(view.staffQuality, workerCount);
-    const finance = get().finance.clone();
-    const startedAt = get().lastProcessedAtMs;
-    if (!finance.applyTransaction({ amount: -cost, description: `Staff training for ${view.displayName}`, detailLines: [`Workers: ${workerCount}`, `Completes in ${(duration / 60_000).toFixed(2)} min`], facilityAccounting: { facilityId, classification: 'staffing', historicalValue: cost }, kind: 'operating', source: 'facility-staffing', occurredAtGameTimeMs: startedAt }) || !facility.scheduleStaffTraining(workerCount, startedAt, startedAt + duration)) return false;
-    set({ facilities, finance });
     return true;
   },
   setFacilityAutoRepair: (facilityId, enabled, threshold, target) => {
@@ -760,7 +682,6 @@ export const useGameStore = create<GameState>((set, get) => {
     const hasConstructedFacility = get().facilities.getAll().length > 0;
     const hasActiveFacility = hasConstructedFacility && get().facilities.getAll().some((facility) => facility.getView().isActive);
     const facilities = hasConstructedFacility ? get().facilities.clone() : get().facilities;
-    facilities.setStaffWageBaseMultiplier(getEconomyStaffWageMultiplier(get().finance.getEconomyPhase()));
     let inventory = hasActiveFacility ? get().inventory.clone() : get().inventory;
     let resourceFlow = get().resourceFlow;
     const recordResourceFlow = (kind: Parameters<ResourceFlowLedger['record']>[0], resourceType: ResourceType, amount: number, occurredAtGameTimeMs: number) => {
@@ -771,7 +692,6 @@ export const useGameStore = create<GameState>((set, get) => {
     let salesOrders: SalesOrders | null = null;
     let market: Market | null = null;
     let marketFinance: Finance | null = null;
-    let population = get().population;
     let research = get().research;
     let facilityMaintenance = get().facilityMaintenance;
     let autoRepairOccurred = false;
@@ -782,7 +702,7 @@ export const useGameStore = create<GameState>((set, get) => {
     let customerPipelineProgress = get().customerPipelineProgress;
     let elapsedMinutes = 0;
     let remainingMs = elapsedMs;
-    // Forecast only economy transitions during the simulation; loans remain processed afterward.
+    // Forecast economy transitions during the simulation for customer acquisition.
     const salesEconomy = get().finance.clone();
     const companyStartedAtGameTimeMs = get().companyStartedAtGameTimeMs;
 
@@ -795,45 +715,9 @@ export const useGameStore = create<GameState>((set, get) => {
       const stepEndGameTimeMs = stepStartGameTimeMs + stepMs;
 
       if (hasConstructedFacility) {
-        for (const facility of facilities.getAll()) {
-          facility.processStaffingChange(stepEndGameTimeMs);
-        }
         facilities.applyPassiveConditionLoss((stepMs / REALTIME_WORK_MINUTE_MS) * FACILITY_PASSIVE_CONDITION_LOSS_PER_MINUTE);
         for (const facility of facilities.getAll()) facility.processRepair(stepEndGameTimeMs);
       }
-
-      if (hasConstructedFacility) {
-        for (const facility of facilities.getAll()) {
-          const facilityView = facility.getView();
-          const staffWageExpense = facilityView.assignedWorkers * facilityView.staffWagePerWorkerPerMinute * stepMs / REALTIME_WORK_MINUTE_MS;
-          let wagesPaid = true;
-          if (staffWageExpense > 0) {
-            marketFinance ??= get().finance.clone();
-            wagesPaid = marketFinance.applyTransaction({ aggregationKey: `staff-wage:${facility.id}:${facilityView.assignedWorkers}:${facilityView.staffWagePerWorkerPerMinute}`, amount: -staffWageExpense, description: `Staff wages for ${facilityView.displayName}`, detailLines: [`Workers: ${facilityView.assignedWorkers}`, `Wage: €${facilityView.staffWagePerWorkerPerMinute.toFixed(2)} per worker/min`], facilityAccounting: { facilityId: facility.id, classification: 'staff-wage', historicalValue: staffWageExpense }, kind: 'operating', source: 'facility-staff-wage', occurredAtGameTimeMs: stepEndGameTimeMs });
-          }
-          if (!wagesPaid) {
-            facility.setProductionActive(false);
-            facility.pauseStaffTraining(stepMs);
-            continue;
-          }
-          if (staffWageExpense > 0) {
-            if (population === get().population) population = population.clone();
-            population.creditWages(staffWageExpense);
-          }
-          facility.processStaffTraining(stepEndGameTimeMs);
-          facility.advanceStaffQuality(stepMs / REALTIME_WORK_MINUTE_MS);
-        }
-      }
-
-      const populationMarket: Market = market ?? get().market;
-      const populationSettlement = settlePopulationLocalMarketDemand({
-        facilities,
-        market: populationMarket,
-        population,
-        stepMs,
-      });
-      population = populationSettlement.population;
-      if (populationSettlement.market !== populationMarket) market = populationSettlement.market;
 
       const networkMarket: Market = market ?? get().market;
       if (networkMarket.getLocalMarketNetworkActivations().length > 0) {
@@ -900,12 +784,11 @@ export const useGameStore = create<GameState>((set, get) => {
           facility,
           baseWork,
           getRecipeResearchWorkSpeedMultiplier(recipeName, research.getCompletedProjectIds()),
-        ), (input) => recordResourceFlow('facility-input', input.resourceType, -input.amount, stepEndGameTimeMs), (facilityView, output, weightedInputQ, upgradeMaxQ, inputEffects) => calculateOutputQuality({
+        ), (input) => recordResourceFlow('facility-input', input.resourceType, -input.amount, stepEndGameTimeMs), (_facilityView, output, weightedInputQ, upgradeMaxQ, inputEffects) => calculateOutputQuality({
           weightedInputQ,
           researchMaxQ: getResourceResearchMaxQ(output.resourceType, research.getCompletedProjectIds()),
           upgradeMaxQ,
           productionMaxQ: calculateProductionMaxQ(resourceFlow.getLifetimeFacilityOutput(output.resourceType)),
-          staffMaxQ: facilityView.staffQuality,
           outputBonusQ: (output.outputBonusQ ?? 0) + inputEffects.qualityBoost,
           outputQualityMultiplier: output.outputQualityMultiplier,
         }), (facility, recipe) => calculateFacilityProductionMaintenanceCost(facility, recipe, market!));
@@ -1037,56 +920,12 @@ export const useGameStore = create<GameState>((set, get) => {
     elapsedMinutes = Math.floor(elapsedMs / REALTIME_WORK_MINUTE_MS);
     const previousGameTimeMs = get().lastProcessedAtMs;
     const nextGameTimeMs = previousGameTimeMs + elapsedMs;
-    const financeForLoanProcessing = marketFinance ?? get().finance.clone();
-    let financeChanged = financeForLoanProcessing.advanceLoanAndEconomy(nextGameTimeMs, get().companyStartedAtGameTimeMs);
-    const newCollectionNotices = financeForLoanProcessing.getCollectionNotices().filter((notice) => notice.occurredAtGameTimeMs > previousGameTimeMs && notice.occurredAtGameTimeMs <= nextGameTimeMs);
-    for (const notice of newCollectionNotices.filter((candidate) => candidate.stage === 'liquidation')) {
-      const loan = financeForLoanProcessing.getLoans().find((candidate) => candidate.id === notice.loanId);
-      if (!loan) continue;
-      const assetsBeforeCollection = calculateAssets({ finance: financeForLoanProcessing, inventory, market: market ?? get().market, facilities, research }).totalAssets;
-      const maximumRecovery = Math.min(loan.remainingBalance, assetsBeforeCollection * LOAN_COLLECTION.maximumAssetSeizureRate);
-      let recovered = 0;
-      if (maximumRecovery > 0) {
-        inventory = inventory.clone();
-        market ??= get().market.clone();
-        for (const resourceType of RESOURCE_TYPES) {
-          const available = inventory.getAmount(resourceType);
-          const unitRecovery = market.getLocalSalePrice(resourceType, inventory.getQuality(resourceType)) * LOAN_COLLECTION.forcedInventoryRecoveryRate;
-          const amount = unitRecovery > 0 ? Math.min(available, (maximumRecovery - recovered) / unitRecovery) : 0;
-          if (amount <= 0) continue;
-          const trade = market.sellToLocal(resourceType, amount, inventory.getQuality(resourceType));
-          const proceeds = trade.unitPrice * trade.amount * LOAN_COLLECTION.forcedInventoryRecoveryRate;
-          if (trade.success && inventory.remove(resourceType, trade.amount) && financeForLoanProcessing.applyTransaction({ amount: proceeds, description: `Forced inventory liquidation: ${resourceType}`, detailLines: [`Recovery rate: ${Math.round(LOAN_COLLECTION.forcedInventoryRecoveryRate * 100)}%`], kind: 'investing', source: 'forced-asset-liquidation', occurredAtGameTimeMs: nextGameTimeMs })) {
-            recordResourceFlow('market-sell', resourceType, -trade.amount, nextGameTimeMs);
-            recovered += proceeds;
-          }
-          if (recovered >= maximumRecovery - 0.01) break;
-        }
-        for (const facility of facilities.getAll().sort((left, right) => calculateFacilityAssetValue(right, market!, financeForLoanProcessing) - calculateFacilityAssetValue(left, market!, financeForLoanProcessing))) {
-          const proceeds = calculateFacilityAssetValue(facility, market, financeForLoanProcessing) * LOAN_COLLECTION.forcedFacilityRecoveryRate;
-          if (proceeds <= 0 || recovered + proceeds > maximumRecovery + 0.01) continue;
-          if (facilities.destroy(facility.id) && financeForLoanProcessing.applyTransaction({ amount: proceeds, description: `Forced facility liquidation: ${facility.getView().displayName}`, detailLines: [`Recovery rate: ${Math.round(LOAN_COLLECTION.forcedFacilityRecoveryRate * 100)}%`], kind: 'investing', source: 'forced-asset-liquidation', occurredAtGameTimeMs: nextGameTimeMs })) recovered += proceeds;
-          if (recovered >= maximumRecovery - 0.01) break;
-        }
-        financeForLoanProcessing.applyDebtRecovery(loan.id, recovered, nextGameTimeMs);
-      }
-    }
-    const completedSearchCriteria = financeForLoanProcessing.advanceLoanSearch(elapsedMs);
-    if (financeForLoanProcessing.getActiveLoanSearch() || completedSearchCriteria) financeChanged = true;
-    if (completedSearchCriteria) {
-      const report = buildFinanceStatementData({ achievements: get().achievements, companyStartedAtGameTimeMs: get().companyStartedAtGameTimeMs, currentGameTimeMs: nextGameTimeMs, facilities, finance: financeForLoanProcessing, inventory, market: market ?? get().market, period: 'all-time', research });
-      financeForLoanProcessing.completeLoanSearch(generateLoanOffers({ lenders: financeForLoanProcessing.getLenders(), limitBreakdown: report.loanLimitBreakdown, creditRating: report.creditRating, economyPhase: financeForLoanProcessing.getEconomyPhase(), criteria: completedSearchCriteria }), completedSearchCriteria.offerCount, nextGameTimeMs);
-    }
-    if (financeChanged) marketFinance = financeForLoanProcessing;
+    const financeForEconomy = marketFinance ?? get().finance.clone();
+    if (financeForEconomy.advanceEconomy(nextGameTimeMs, get().companyStartedAtGameTimeMs)) marketFinance = financeForEconomy;
     let prestige = get().prestige;
     let completedResearchProjectId: ResearchProjectId | null = null;
 
     prestige = prestige.clone();
-    for (const notice of newCollectionNotices) {
-      if (notice.stage === 'penalty') prestige.recordFinancePenalty({ sourceId: `loan-delinquency:${notice.loanId}:${notice.missedPayments}`, amount: 0.5, description: 'Loan delinquency', createdAtGameTimeMs: notice.occurredAtGameTimeMs });
-      if (notice.stage === 'liquidation') prestige.recordFinancePenalty({ sourceId: `loan-liquidation:${notice.loanId}:${notice.missedPayments}`, amount: 1.5, description: 'Assets liquidated for debt', createdAtGameTimeMs: notice.occurredAtGameTimeMs });
-      if (notice.stage === 'default') prestige.recordFinancePenalty({ sourceId: `loan-default:${notice.loanId}`, amount: 3, description: 'Loan default', createdAtGameTimeMs: notice.occurredAtGameTimeMs });
-    }
     syncCompanyBalancePrestige(prestige, marketFinance ?? get().finance, nextGameTimeMs);
     syncCompanyAssetsPrestige(prestige, { finance: marketFinance ?? get().finance, inventory, market: market ?? get().market, facilities, research }, nextGameTimeMs);
     if (hasConstructedFacility) {
@@ -1174,10 +1013,6 @@ export const useGameStore = create<GameState>((set, get) => {
       })
       : { achievements: get().achievements, prestige, inventory };
 
-    if (hasConstructedFacility) {
-      facilities.setStaffWageBaseMultiplier(getEconomyStaffWageMultiplier(financeForLoanProcessing.getEconomyPhase()));
-    }
-
     for (const resourceType of RESOURCE_TYPES) {
       const rewardAmount = achievementResult.inventory.getAmount(resourceType) - inventory.getAmount(resourceType);
       if (rewardAmount > 0) recordResourceFlow('reward', resourceType, rewardAmount, nextGameTimeMs);
@@ -1198,7 +1033,6 @@ export const useGameStore = create<GameState>((set, get) => {
       ...(achievementResult.inventory !== get().inventory ? { inventory: achievementResult.inventory } : {}),
       ...(resourceFlow !== get().resourceFlow ? { resourceFlow } : {}),
       ...(marketFinance ? { finance: marketFinance } : {}),
-      ...(population !== get().population ? { population } : {}),
       ...(salesOrders ? { salesOrders } : {}),
       ...(market ? { market } : {}),
       ...(research !== get().research ? { research } : {}),
@@ -1220,87 +1054,6 @@ export const useGameStore = create<GameState>((set, get) => {
   fastForwardOneMinute: () => {
     get().advanceRealtime(Date.now());
     return get().advanceGameTime(REALTIME_WORK_MINUTE_MS) > 0;
-  },
-  acceptLoanOffer: (offer) => {
-    get().advanceRealtime(Date.now());
-    const state = get();
-    const finance = state.finance.clone();
-    const selectedOffer = finance.getLoanSearchOffers().find((candidate) => candidate.id === offer.id);
-    if (!selectedOffer) return false;
-    const report = buildFinanceStatementData({ achievements: state.achievements, companyStartedAtGameTimeMs: state.companyStartedAtGameTimeMs, currentGameTimeMs: state.lastProcessedAtMs, facilities: state.facilities, finance, inventory: state.inventory, market: state.market, period: 'all-time', research: state.research });
-    const lenderLimit = report.loanLimitBreakdown.lenderBreakdowns.find((candidate) => candidate.lenderId === selectedOffer.lenderId);
-    if (!lenderLimit?.isAvailable || selectedOffer.principal > lenderLimit.availableLimit) return false;
-    if (!finance.acceptLoan(selectedOffer, state.lastProcessedAtMs)) return false;
-    const refreshedReport = buildFinanceStatementData({ achievements: state.achievements, companyStartedAtGameTimeMs: state.companyStartedAtGameTimeMs, currentGameTimeMs: state.lastProcessedAtMs, facilities: state.facilities, finance, inventory: state.inventory, market: state.market, period: 'all-time', research: state.research });
-    finance.refreshLoanSearchOffers(refreshLoanOfferAvailability(finance.getLoanSearchOffers(), refreshedReport.loanLimitBreakdown));
-    const prestige = state.prestige.clone();
-    syncCompanyBalancePrestige(prestige, finance, state.lastProcessedAtMs);
-    syncCompanyAssetsPrestige(prestige, { finance, inventory: state.inventory, market: state.market, facilities: state.facilities, research: state.research }, state.lastProcessedAtMs);
-    const achievementResult = applyAchievementUnlocks({
-      achievements: state.achievements,
-      facilityMaintenance: state.facilityMaintenance,
-      resourceFlow: state.resourceFlow,
-      facilities: state.facilities,
-      finance,
-      salesOrders: state.salesOrders,
-      prestige,
-      companyStartedAtGameTimeMs: state.companyStartedAtGameTimeMs,
-      currentGameTimeMs: state.lastProcessedAtMs,
-      categories: ['finance', 'prestige'],
-      inventory: state.inventory,
-    });
-    set({ finance, ...achievementResult });
-    return true;
-  },
-  removeUnavailableLoanOffers: () => {
-    const finance = get().finance.clone();
-    const removed = finance.removeUnavailableLoanSearchOffers();
-    if (removed > 0) set({ finance });
-    return removed;
-  },
-  removeLoanOffer: (offerId) => {
-    const finance = get().finance.clone();
-    if (!finance.removeLoanSearchOffer(offerId)) return false;
-    set({ finance });
-    return true;
-  },
-  startLoanSearch: (criteria) => {
-    get().advanceRealtime(Date.now());
-    const state = get();
-    const finance = state.finance.clone();
-    const result = finance.startLoanSearch(criteria, calculateLoanSearchEstimate(criteria, LENDER_TYPES.length), state.lastProcessedAtMs);
-    if (!result.success) return result;
-    set({ finance });
-    return result;
-  },
-  makeExtraLoanPayment: (loanId) => {
-    get().advanceRealtime(Date.now());
-    const finance = get().finance.clone();
-    const result = finance.makeExtraLoanPayment(loanId, get().lastProcessedAtMs);
-    if (result.success) set({ finance });
-    return result;
-  },
-  repayLoanInFull: (loanId) => {
-    get().advanceRealtime(Date.now());
-    const finance = get().finance.clone();
-    const result = finance.repayLoanInFull(loanId, get().lastProcessedAtMs);
-    if (result.success) set({ finance });
-    return result;
-  },
-  acknowledgeCollectionNotice: (noticeId) => {
-    const finance = get().finance.clone();
-    if (!finance.acknowledgeCollectionNotice(noticeId)) return false;
-    set({ finance });
-    return true;
-  },
-  acceptDebtRestructure: () => {
-    const finance = get().finance.clone();
-    const result = finance.acceptRestructure(get().lastProcessedAtMs);
-    if (!result.success) return result;
-    const prestige = get().prestige.clone();
-    syncCompanyAssetsPrestige(prestige, { finance, inventory: get().inventory, market: get().market, facilities: get().facilities, research: get().research }, get().lastProcessedAtMs);
-    set({ finance, prestige });
-    return result;
   },
   setStartingConditionId: (startingConditionId) => {
     set({ startingConditionId });
@@ -1464,7 +1217,6 @@ export const useGameStore = create<GameState>((set, get) => {
   },
   createSnapshot: () => ({
     formatVersion: GAME_SNAPSHOT_FORMAT_VERSION,
-    population: get().population.toSnapshot(),
     finance: get().finance.toSnapshot(),
     inventory: get().inventory.toSnapshot(),
     resourceFlow: get().resourceFlow.toSnapshot(),
@@ -1484,11 +1236,9 @@ export const useGameStore = create<GameState>((set, get) => {
     },
   }),
   restoreSnapshot: (snapshot) => {
-    const population = PopulationLedger.fromSnapshot(snapshot.population);
     const finance = Finance.fromSnapshot(snapshot.finance);
     const market = Market.fromSnapshot(snapshot.market);
     const facilities = FacilityCollection.fromSnapshot(snapshot.facilities);
-    facilities.setStaffWageBaseMultiplier(getEconomyStaffWageMultiplier(finance.getEconomyPhase()));
     const salesOrders = SalesOrders.fromSnapshot(snapshot.salesOrders);
     const achievements = AchievementLedger.fromSnapshot(snapshot.achievements);
     const facilityMaintenance = FacilityMaintenanceStatistics.fromSnapshot(snapshot.facilityMaintenance);
@@ -1516,7 +1266,6 @@ export const useGameStore = create<GameState>((set, get) => {
     });
 
     set({
-    population,
     finance,
     inventory: achievementResult.inventory,
     resourceFlow,

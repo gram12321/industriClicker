@@ -130,15 +130,18 @@ export const useCompanySessionStore = create<CompanySessionState>((set, get) => 
         await saveCompanyGameSave(outgoing.id, useGameStore.getState().createSnapshot());
       }
       const loadedSnapshot = await loadCompanyGameSave(requested.id);
+      let tutorial: TutorialState;
       if (loadedSnapshot && isGameSnapshot(loadedSnapshot)) {
         useGameStore.getState().restoreSnapshot(loadedSnapshot);
+        tutorial = await loadTutorialState(requested.id);
       } else {
         const startingSnapshot = createStartingGameSnapshot();
         useGameStore.getState().restoreSnapshot(startingSnapshot);
+        tutorial = DEFAULT_TUTORIAL_STATE;
+        await saveTutorialState(requested.id, tutorial);
         await saveCompanyGameSave(requested.id, startingSnapshot);
       }
       useGameStore.getState().setStartingConditionId(requested.startingConditionId);
-      const tutorial = await loadTutorialState(requested.id);
       await saveDeviceSession({ selectedProfileId: selectedProfile.id, activeCompanyId: requested.id });
       set({ activeCompany: requested, tutorial, error: null });
       return true;

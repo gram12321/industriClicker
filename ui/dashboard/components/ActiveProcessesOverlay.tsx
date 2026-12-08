@@ -4,7 +4,6 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Button, ProgressBar, Text } from 'react-native-paper';
 import { calculateFacilityEffectiveWork, getFacilityDefinition, getFacilityProductionStatus, getFacilityRecipeRequiredWork, type FacilityCollection } from '@/game/facilities';
 import { BASE_WORK_PER_MINUTE } from '@/game/core/time';
-import type { Finance } from '@/game/finance';
 import type { Inventory } from '@/game/inventory';
 import { getRecipeResearchWorkSpeedMultiplier, getResearchProject, type ResearchLedger } from '@/game/research';
 import { SALES_ACQUISITION_PROTECTION, type SalesOrders } from '@/game/sales';
@@ -14,23 +13,20 @@ import { clamp, formatDuration, formatElapsedTime, formatNumber, getColorClass }
 import { formatRecipeName } from '@/ui/dashboard/helpers/recipeFormatters';
 import { TooltipMaterialIcon, TooltipTextIcon } from '@/ui/dashboard/components/IconTooltip';
 
-type ProcessCategory = 'production' | 'research' | 'finance' | 'sales' | 'staffing' | 'maintenance';
+type ProcessCategory = 'production' | 'research' | 'sales' | 'maintenance';
 type ActiveProcess = { category: ProcessCategory; icon: string; id: string; isRecipe?: boolean; label: string; progress: number; timing: string; title: string };
 
 const PROCESS_FILTERS: ReadonlyArray<{ category: ProcessCategory; icon: ComponentProps<typeof MaterialCommunityIcons>['name']; label: string }> = [
   { category: 'production', icon: APP_ICONS.production, label: 'Production' },
   { category: 'research', icon: APP_ICONS.research, label: 'Research' },
-  { category: 'finance', icon: APP_ICONS.bank, label: 'Finance' },
   { category: 'sales', icon: APP_ICONS.salesOrders, label: 'Sales' },
-  { category: 'staffing', icon: APP_ICONS.staffing, label: 'Staffing' },
   { category: 'maintenance', icon: APP_ICONS.repair, label: 'Maintenance' },
 ];
 
-export function ActiveProcessesOverlay({ customerPipelineProgress, currentGameTimeMs, facilities, finance, initiallyOpen = false, inventory, maximumOpenOrders, onCompleteProcess, research, salesOrders, showInstantCompletion }: {
+export function ActiveProcessesOverlay({ customerPipelineProgress, currentGameTimeMs, facilities, initiallyOpen = false, inventory, maximumOpenOrders, onCompleteProcess, research, salesOrders, showInstantCompletion }: {
   customerPipelineProgress: number;
   currentGameTimeMs: number;
   facilities: FacilityCollection;
-  finance: Finance;
   initiallyOpen?: boolean;
   inventory: Inventory;
   maximumOpenOrders: number;
@@ -41,7 +37,7 @@ export function ActiveProcessesOverlay({ customerPipelineProgress, currentGameTi
 }) {
   const [isOpen, setIsOpen] = useState(initiallyOpen);
   const [visibleCategories, setVisibleCategories] = useState<ReadonlySet<ProcessCategory>>(() => new Set(PROCESS_FILTERS.map(({ category }) => category)));
-  const processes = getActiveProcesses({ customerPipelineProgress, currentGameTimeMs, facilities, finance, inventory, maximumOpenOrders, research, salesOrders });
+  const processes = getActiveProcesses({ customerPipelineProgress, currentGameTimeMs, facilities, inventory, maximumOpenOrders, research, salesOrders });
   const visibleProcesses = processes.filter((process) => visibleCategories.has(process.category));
   const processCountLabel = visibleProcesses.length === 1 ? '1 active process' : `${visibleProcesses.length} active processes`;
 
@@ -80,7 +76,7 @@ export function ActiveProcessesOverlay({ customerPipelineProgress, currentGameTi
               <Text style={[localStyles.processTiming, { color: getColorClass(process.progress) }]}>{process.timing}</Text>
             </View>
             <ProgressBar accessible accessibilityLabel={`${process.title}: ${process.timing}`} color={getColorClass(process.progress)} progress={process.progress} style={localStyles.progressBar} />
-            {showInstantCompletion && process.category !== 'staffing' && process.category !== 'maintenance' && process.id !== 'customer-pipeline' && onCompleteProcess && <Button compact mode="outlined" onPress={() => onCompleteProcess(process.id, getRemainingProcessMilliseconds(process, facilities, finance, research))} style={localStyles.completeButton}>Complete instantly</Button>}
+            {showInstantCompletion && process.category !== 'maintenance' && process.id !== 'customer-pipeline' && onCompleteProcess && <Button compact mode="outlined" onPress={() => onCompleteProcess(process.id, getRemainingProcessMilliseconds(process, facilities, research))} style={localStyles.completeButton}>Complete instantly</Button>}
           </View>)}
         </ScrollView>}
     </View>}
@@ -91,7 +87,7 @@ export function ActiveProcessesOverlay({ customerPipelineProgress, currentGameTi
   </View>;
 }
 
-function getActiveProcesses({ customerPipelineProgress, currentGameTimeMs, facilities, finance, inventory, maximumOpenOrders, research, salesOrders }: Parameters<typeof ActiveProcessesOverlay>[0]): ActiveProcess[] {
+function getActiveProcesses({ customerPipelineProgress, currentGameTimeMs, facilities, inventory, maximumOpenOrders, research, salesOrders }: Parameters<typeof ActiveProcessesOverlay>[0]): ActiveProcess[] {
   const production = facilities.getAll().flatMap((facility) => {
     const facilityView = facility.getView();
     if (getFacilityProductionStatus(facilityView, inventory) !== 'producing') return [];
@@ -114,17 +110,6 @@ function getActiveProcesses({ customerPipelineProgress, currentGameTimeMs, facil
     return [{ category: 'research' as const, id: `research-${project.id}`, icon: APP_ICONS.research, label: 'Research', progress, timing: `${formatElapsedTime(Math.max(0, activeResearch.durationMs - activeResearch.progressMs))} left`, title: project.name }];
   });
 
-  const activeLoanSearch = finance.getActiveLoanSearch();
-  const lenderSearchProcess = activeLoanSearch ? [{
-    category: 'finance' as const,
-    id: 'lender-search',
-    icon: APP_ICONS.bank,
-    label: `${activeLoanSearch.criteria.offerCount} offers requested`,
-    progress: clamp(activeLoanSearch.workCompletedMs / activeLoanSearch.workRequiredMs, 0, 1),
-    timing: `${formatElapsedTime(Math.max(0, activeLoanSearch.workRequiredMs - activeLoanSearch.workCompletedMs))} left`,
-    title: 'Lender search',
-  }] : [];
-
   const openOrders = salesOrders.getOfferedOrders().length;
   const pipelineProgress = clamp(customerPipelineProgress / SALES_ACQUISITION_PROTECTION.hardCap, 0, 1);
   const pipelineProcess = openOrders < maximumOpenOrders ? [{
@@ -137,19 +122,9 @@ function getActiveProcesses({ customerPipelineProgress, currentGameTimeMs, facil
     title: 'Customer acquisition',
   }] : [];
 
-  const staffingProcesses = facilities.getAll().flatMap((facility) => {
+  const maintenanceProcesses = facilities.getAll().flatMap((facility) => {
     const view = facility.getView();
     const processes: ActiveProcess[] = [];
-    if (view.pendingStaffingChange) {
-      const change = view.pendingStaffingChange;
-      const progress = clamp((currentGameTimeMs - change.startedAtGameTimeMs) / (change.completesAtGameTimeMs - change.startedAtGameTimeMs), 0, 1);
-      processes.push({ category: 'staffing', id: `staffing-${view.id}`, icon: APP_ICONS.staffing, label: change.targetWorkers > change.initialWorkers ? 'Hiring' : 'Fire/severance', progress, timing: `${formatNumber(progress * 100, { decimals: 0 })}% · ${formatDuration(Math.max(0, change.completesAtGameTimeMs - currentGameTimeMs) / 60_000)} left`, title: view.displayName });
-    }
-    if (view.staffTraining) {
-      const training = view.staffTraining;
-      const progress = clamp((currentGameTimeMs - training.startedAtGameTimeMs) / (training.completesAtGameTimeMs - training.startedAtGameTimeMs), 0, 1);
-      processes.push({ category: 'staffing', id: `training-${view.id}`, icon: APP_ICONS.training, label: 'Staff training', progress, timing: `${formatNumber(progress * 100, { decimals: 0 })}% · ${formatDuration(Math.max(0, training.completesAtGameTimeMs - currentGameTimeMs) / 60_000)} left`, title: view.displayName });
-    }
     if (view.pendingRepair) {
       const repair = view.pendingRepair;
       const progress = clamp((currentGameTimeMs - repair.startedAtGameTimeMs) / (repair.completesAtGameTimeMs - repair.startedAtGameTimeMs), 0, 1);
@@ -158,15 +133,10 @@ function getActiveProcesses({ customerPipelineProgress, currentGameTimeMs, facil
     return processes;
   });
 
-  return [...researchProcesses, ...lenderSearchProcess, ...production, ...pipelineProcess, ...staffingProcesses];
+  return [...researchProcesses, ...production, ...pipelineProcess, ...maintenanceProcesses];
 }
 
-function getRemainingProcessMilliseconds(process: ActiveProcess, facilities: FacilityCollection, finance: Finance, research: ResearchLedger): number {
-  if (process.id === 'lender-search') {
-    const activeLoanSearch = finance.getActiveLoanSearch();
-    return activeLoanSearch ? Math.max(1, activeLoanSearch.workRequiredMs - activeLoanSearch.workCompletedMs) : 1;
-  }
-
+function getRemainingProcessMilliseconds(process: ActiveProcess, facilities: FacilityCollection, research: ResearchLedger): number {
   if (process.id.startsWith('research-')) {
     const projectId = process.id.slice('research-'.length);
     const activeResearch = research.getActiveProjects().find((project) => project.projectId === projectId);

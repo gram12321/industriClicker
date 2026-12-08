@@ -22,7 +22,6 @@ const EVENT_LABELS: Record<PrestigeEventType, string> = {
   facility_condition: 'Facility condition',
   sales_order: 'Customer order',
   achievement: 'Achievement',
-  finance_penalty: 'Finance penalty',
 };
 
 export function PrestigeDialog({ facilityConditions = [], isOpen, onClose, summary, currentGameTimeMs }: { facilityConditions?: readonly number[]; isOpen: boolean; onClose: () => void; summary: CompanyPrestigeSummary; currentGameTimeMs: number }) {

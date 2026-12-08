@@ -9,13 +9,6 @@ export type FacilityCollectionSnapshot = {   facilities: FacilitySnapshot[]; };
  */
 export class FacilityCollection {
   private facilities: Facility[] = [];
-  private staffWageBaseMultiplier = 1;
-
-  setStaffWageBaseMultiplier(multiplier: number): void {
-    this.staffWageBaseMultiplier = Number.isFinite(multiplier) ? Math.max(0.1, multiplier) : 1;
-    for (const facility of this.facilities) facility.setStaffWageBaseMultiplier(this.staffWageBaseMultiplier);
-  }
-
   has(facilityType: FacilityType): boolean {
     return this.facilities.some((facility) => facility.facilityType === facilityType);
   }
@@ -45,7 +38,6 @@ export class FacilityCollection {
       Math.max(highest, Number(facility.id.split('-').at(-1)) || 0)
     ), 0) + 1;
     const facility = new Facility(`${facilityType}-${nextNumber}`, facilityType, selectedSize);
-    facility.setStaffWageBaseMultiplier(this.staffWageBaseMultiplier);
     this.facilities.push(facility);
     return true;
   }
@@ -71,9 +63,7 @@ export class FacilityCollection {
   }
 
   clone(): FacilityCollection {
-    const clone = FacilityCollection.fromSnapshot(this.toSnapshot());
-    clone.setStaffWageBaseMultiplier(this.staffWageBaseMultiplier);
-    return clone;
+    return FacilityCollection.fromSnapshot(this.toSnapshot());
   }
 
   toSnapshot(): FacilityCollectionSnapshot {

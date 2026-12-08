@@ -12,7 +12,6 @@ export type QualityLimits = {
   researchMaxQ: number;
   upgradeMaxQ: number;
   productionMaxQ: number;
-  staffMaxQ: number;
 };
 
 export type OutputQualityBreakdown = QualityLimits & {
@@ -42,18 +41,6 @@ export function calculateQualityFromProgress(progress: number): number {
 
   const remainingFraction = Math.exp(-QUALITY_LEVEL_CURVE_RATE * Math.pow(safeProgress, QUALITY_LEVEL_CURVE_SHAPE));
   return Math.min(QUALITY_NUMERIC_CEILING, 1 + (QUALITY_NUMERIC_CEILING - 1) * (1 - remainingFraction));
-}
-
-/** Converts a quality value back into progress on the shared diminishing-return curve. */
-export function calculateProgressFromQuality(quality: number): number {
-  const invertibleCeiling = Math.max(1, QUALITY_NUMERIC_CEILING - Number.EPSILON * QUALITY_NUMERIC_CEILING);
-  const target = Number.isFinite(quality) ? Math.max(1, Math.min(invertibleCeiling, quality)) : 1;
-  if (target <= 1) return 0;
-
-  return Math.pow(
-    -Math.log(1 - (target - 1) / (QUALITY_NUMERIC_CEILING - 1)) / QUALITY_LEVEL_CURVE_RATE,
-    1 / QUALITY_LEVEL_CURVE_SHAPE,
-  );
 }
 
 /** Research quality for a completed resource-quality level. Level 0 is the Q1 baseline. */
@@ -95,13 +82,11 @@ export function calculateOutputQuality(limits: Partial<QualityLimits> & { weight
   const researchCandidate = limits.researchMaxQ ?? QUALITY_NUMERIC_CEILING;
   const upgradeCandidate = limits.upgradeMaxQ ?? QUALITY_NUMERIC_CEILING;
   const productionCandidate = limits.productionMaxQ ?? QUALITY_NUMERIC_CEILING;
-  const staffCandidate = limits.staffMaxQ ?? QUALITY_NUMERIC_CEILING;
   const researchMaxQ = Number.isFinite(researchCandidate) && researchCandidate > 0 ? researchCandidate : QUALITY_NUMERIC_CEILING;
   const upgradeMaxQ = Number.isFinite(upgradeCandidate) && upgradeCandidate > 0 ? upgradeCandidate : QUALITY_NUMERIC_CEILING;
   const productionMaxQ = Number.isFinite(productionCandidate) && productionCandidate > 0 ? productionCandidate : QUALITY_NUMERIC_CEILING;
-  const staffMaxQ = Number.isFinite(staffCandidate) && staffCandidate > 0 ? staffCandidate : QUALITY_NUMERIC_CEILING;
-  const maxQ = Math.min(researchMaxQ, ...(Number.isFinite(inputMaxQ) ? [inputMaxQ] : []), upgradeMaxQ, productionMaxQ, staffMaxQ, QUALITY_NUMERIC_CEILING);
+  const maxQ = Math.min(researchMaxQ, ...(Number.isFinite(inputMaxQ) ? [inputMaxQ] : []), upgradeMaxQ, productionMaxQ, QUALITY_NUMERIC_CEILING);
   const outputBonusQ = finiteNonNegative(limits.outputBonusQ ?? 0);
   const outputQualityMultiplier = Number.isFinite(limits.outputQualityMultiplier) && (limits.outputQualityMultiplier ?? 0) > 0 ? limits.outputQualityMultiplier as number : 1;
-  return { inputMaxQ, researchMaxQ, upgradeMaxQ, productionMaxQ, staffMaxQ, maxQ, outputBonusQ, outputQualityMultiplier, outputQ: (maxQ + outputBonusQ) * outputQualityMultiplier };
+  return { inputMaxQ, researchMaxQ, upgradeMaxQ, productionMaxQ, maxQ, outputBonusQ, outputQualityMultiplier, outputQ: (maxQ + outputBonusQ) * outputQualityMultiplier };
 }

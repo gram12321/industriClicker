@@ -2,8 +2,8 @@ import { type FinanceSnapshot } from '../../finance/finance';
 import { type InventorySnapshot } from '../../inventory/inventory';
 import { ResourceFlowLedger } from '../../inventory/resourceFlow';
 import { type FacilityCollectionSnapshot } from '../../facilities/facilityCollection';
-import { FACILITY_MAX_INFRASTRUCTURE_LEVEL, getFacilityDefinition, getFacilityMaxStaffWage, getFacilitySizeMultiplier, isValidFacilitySize } from '../../facilities/facilityConstants';
-import { getFacilityMaximumWorkers, getFacilityUpgradePoints } from '../../facilities/facilityUpgrades';
+import { FACILITY_MAX_INFRASTRUCTURE_LEVEL, isValidFacilitySize } from '../../facilities/facilityConstants';
+import { getFacilityUpgradePoints } from '../../facilities/facilityUpgrades';
 import { FacilityType } from '../../facilities/facilityTypes';
 import { isFacilityMaintenanceStatisticsSnapshot, type FacilityMaintenanceStatisticsSnapshot } from '../../facilities/facilityMaintenanceStatistics';
 import { type SalesOrdersSnapshot } from '../../sales/salesOrders';
@@ -16,7 +16,6 @@ import type { ResourceType } from '../../resources/resourceTypes';
 import { isResearchLedgerSnapshot, type ResearchLedgerSnapshot } from '../../research/research';
 import { isGrantLedgerSnapshot, type GrantLedgerSnapshot } from '../../grants/grant';
 import { RecipeName } from '../../recipes/recipeTypes';
-import type { PopulationSnapshot } from '../../population/population';
 
 export type GameTimeSnapshot = {
   /** Logical foreground time when the current company began. */
@@ -33,11 +32,10 @@ export type GameTimeSnapshot = {
  * Plain game data written to the active company's Expo SQLite save record. Code-owned
  * definitions and class methods are intentionally absent.
  */
-export const GAME_SNAPSHOT_FORMAT_VERSION = 2;
+export const GAME_SNAPSHOT_FORMAT_VERSION = 3;
 
 export type GameSnapshot = {
   formatVersion: number;
-  population: PopulationSnapshot;
   finance: FinanceSnapshot;
   inventory: InventorySnapshot;
   resourceFlow: ReturnType<ResourceFlowLedger['toSnapshot']>;
@@ -72,7 +70,7 @@ function isFinanceTransactionSnapshot(value: unknown): boolean {
     || typeof value.marketTrade.quantity !== 'number' || !Number.isFinite(value.marketTrade.quantity) || value.marketTrade.quantity <= 0
     || typeof value.marketTrade.qualityQuantity !== 'number' || !Number.isFinite(value.marketTrade.qualityQuantity) || value.marketTrade.qualityQuantity < 0
     || typeof value.marketTrade.qualityAmount !== 'number' || !Number.isFinite(value.marketTrade.qualityAmount) || value.marketTrade.qualityAmount < 0)) return false;
-  const facilitySource = value.source === 'facility-construction' || value.source === 'facility-upgrade' || value.source === 'facility-repair' || value.source === 'facility-staff-wage' || value.source === 'facility-staffing';
+  const facilitySource = value.source === 'facility-construction' || value.source === 'facility-upgrade' || value.source === 'facility-repair';
   if (value.source === 'facility-production') {
     return value.facilityAccounting === undefined
       && isRecord(value.facilityPerformance)
@@ -87,7 +85,7 @@ function isFinanceTransactionSnapshot(value: unknown): boolean {
   }
   if (!facilitySource) return value.facilityAccounting === undefined && value.facilityPerformance === undefined;
   if (!isRecord(value.facilityAccounting) || value.facilityPerformance !== undefined) return false;
-  const expectedClassification = value.source === 'facility-construction' ? 'construction' : value.source === 'facility-upgrade' ? 'upgrade' : value.source === 'facility-repair' ? 'maintenance' : value.source === 'facility-staffing' ? 'staffing' : 'staff-wage';
+  const expectedClassification = value.source === 'facility-construction' ? 'construction' : value.source === 'facility-upgrade' ? 'upgrade' : 'maintenance';
   return typeof value.facilityAccounting.facilityId === 'string'
     && value.facilityAccounting.facilityId.length > 0
     && value.facilityAccounting.classification === expectedClassification
@@ -139,42 +137,6 @@ function isInventoryEntrySnapshot(value: unknown): boolean {
     && typeof value.sourceCostPerUnit === 'number' && Number.isFinite(value.sourceCostPerUnit) && value.sourceCostPerUnit >= 0;
 }
 
-function isPopulationSnapshot(value: unknown): value is PopulationSnapshot {
-  if (!isRecord(value)) return false;
-  return Object.keys(value).length === 1
-    && typeof value.householdBalance === 'number' && Number.isFinite(value.householdBalance) && value.householdBalance >= 0;
-}
-
-function isPendingStaffingChangeSnapshot(value: unknown): boolean {
-  if (value === null) return true;
-  if (!isRecord(value)) return false;
-  return typeof value.targetWorkers === 'number' && Number.isInteger(value.targetWorkers) && value.targetWorkers >= 0
-    && typeof value.initialWorkers === 'number' && Number.isInteger(value.initialWorkers) && value.initialWorkers >= 0
-    && typeof value.startedAtGameTimeMs === 'number' && Number.isFinite(value.startedAtGameTimeMs) && value.startedAtGameTimeMs >= 0
-    && typeof value.completesAtGameTimeMs === 'number' && Number.isFinite(value.completesAtGameTimeMs) && value.completesAtGameTimeMs > value.startedAtGameTimeMs;
-}
-
-function isStaffTrainingSnapshot(value: unknown): boolean {
-  if (value === null) return true;
-  if (!isRecord(value)) return false;
-  return typeof value.workers === 'number' && Number.isInteger(value.workers) && value.workers > 0
-    && typeof value.startedAtGameTimeMs === 'number' && Number.isFinite(value.startedAtGameTimeMs) && value.startedAtGameTimeMs >= 0
-    && typeof value.completesAtGameTimeMs === 'number' && Number.isFinite(value.completesAtGameTimeMs) && value.completesAtGameTimeMs > value.startedAtGameTimeMs;
-}
-
-function isFacilityStaffSnapshot(value: Record<string, unknown>): boolean {
-  const assignedWorkers = value.assignedWorkers;
-  const training = value.staffTraining;
-  const pendingStaffingChange = value.pendingStaffingChange;
-  return typeof assignedWorkers === 'number' && Number.isInteger(assignedWorkers) && assignedWorkers >= 0
-    && typeof value.staffQualityProgress === 'number' && Number.isFinite(value.staffQualityProgress) && value.staffQualityProgress >= 0
-    && (value.staffQualityTrend === 'rising' || value.staffQualityTrend === 'falling' || value.staffQualityTrend === 'steady')
-    && isPendingStaffingChangeSnapshot(pendingStaffingChange)
-    && isStaffTrainingSnapshot(training)
-    && !(pendingStaffingChange !== null && training !== null)
-    && (training === null || (isRecord(training) && typeof training.workers === 'number' && training.workers <= assignedWorkers));
-}
-
 function isOptionalInputSettingsSnapshot(value: unknown): boolean {
   if (!isRecord(value)) return false;
   return Object.entries(value).every(([recipeName, resources]) => Object.values(RecipeName).includes(recipeName as RecipeName)
@@ -199,7 +161,7 @@ function isRecipeOutputProgressSnapshot(value: unknown): boolean {
 
 /** Structural guard used by the company-scoped SQLite save adapter. */
 export function isGameSnapshot(value: unknown): value is GameSnapshot {
-  if (!isRecord(value) || value.formatVersion !== GAME_SNAPSHOT_FORMAT_VERSION || !isPopulationSnapshot(value.population)
+  if (!isRecord(value) || value.formatVersion !== GAME_SNAPSHOT_FORMAT_VERSION
     || !isRecord(value.finance) || !isRecord(value.inventory) || !ResourceFlowLedger.isSnapshot(value.resourceFlow)
     || !isRecord(value.market) || !isRecord(value.facilities) || !isRecord(value.salesOrders)
     || !isRecord(value.achievements) || !isFacilityMaintenanceStatisticsSnapshot(value.facilityMaintenance)
@@ -215,23 +177,9 @@ export function isGameSnapshot(value: unknown): value is GameSnapshot {
   return typeof value.finance.balance === 'number'
     && Array.isArray(value.finance.transactions)
     && financeTransactions.every(isFinanceTransactionSnapshot)
-    && Array.isArray(value.finance.loans)
-    && Array.isArray(value.finance.lenders)
-    && (value.finance.activeLoanSearch === null || isRecord(value.finance.activeLoanSearch))
-    && Array.isArray(value.finance.loanSearchOffers)
-    && (value.finance.lastLoanSearchResult === null || isRecord(value.finance.lastLoanSearchResult))
     && typeof value.finance.economyPhase === 'string'
     && typeof value.finance.lastEconomyPhasePeriod === 'number'
-    && typeof value.finance.onTimeLoanPayments === 'number'
-    && typeof value.finance.missedLoanPayments === 'number'
-    && typeof value.finance.paidOffLoans === 'number'
-    && typeof value.finance.loanDefaults === 'number'
-    && typeof value.finance.consecutiveNegativePeriods === 'number'
     && typeof value.finance.nextTransactionNumber === 'number'
-    && typeof value.finance.nextLoanNumber === 'number'
-    && Array.isArray(value.finance.collectionNotices)
-    && (value.finance.pendingRestructureOffer === null || isRecord(value.finance.pendingRestructureOffer))
-    && typeof value.finance.nextCollectionNoticeNumber === 'number'
     && hasCurrentResourceKeys(inventoryEntries)
     && RESOURCE_TYPES.every((resourceType) => isInventoryEntrySnapshot(inventoryEntries[resourceType]))
     && hasCurrentResourceKeys(value.market.local)
@@ -256,10 +204,6 @@ export function isGameSnapshot(value: unknown): value is GameSnapshot {
       && Number.isFinite(facility.facilityCondition)
       && facility.facilityCondition >= 0
       && facility.facilityCondition <= 1
-      && typeof facility.staffWagePerWorkerPerMinute === 'number'
-      && Number.isFinite(facility.staffWagePerWorkerPerMinute)
-      && facility.staffWagePerWorkerPerMinute >= 0
-      && facility.staffWagePerWorkerPerMinute <= getFacilityMaxStaffWage()
       && typeof facility.autoRepairEnabled === 'boolean'
       && typeof facility.autoRepairThreshold === 'number' && Number.isFinite(facility.autoRepairThreshold) && facility.autoRepairThreshold >= 0 && facility.autoRepairThreshold < 1
       && typeof facility.autoRepairTarget === 'number' && Number.isFinite(facility.autoRepairTarget) && facility.autoRepairTarget > facility.autoRepairThreshold && facility.autoRepairTarget <= 1
@@ -289,11 +233,7 @@ export function isGameSnapshot(value: unknown): value is GameSnapshot {
        && Number.isInteger(facility.conditionDecayUpgradeLevel)
        && facility.conditionDecayUpgradeLevel >= 0
        && facility.speedUpgradeLevel + facility.outputUpgradeLevel + facility.conditionDecayUpgradeLevel + facility.qualityUpgradeLevel - 1 <= getFacilityUpgradePoints(facility.machineryLevel)
-       && typeof facility.assignedWorkers === 'number'
-       && Number.isInteger(facility.assignedWorkers)
-       && facility.assignedWorkers >= 0
-       && facility.assignedWorkers <= getFacilityMaximumWorkers(getFacilityDefinition(facility.facilityType as FacilityType).baseWorkers * getFacilitySizeMultiplier(facility.facilityType as FacilityType, facility.sizeHectares), facility.infrastructureLevel)
-       && isFacilityStaffSnapshot(facility))
+       )
     && facilitySnapshots.every((facility) => isRecord(facility) && financeTransactions.some((transaction) => isRecord(transaction)
       && isRecord(transaction.facilityAccounting)
       && transaction.facilityAccounting.classification === 'construction'

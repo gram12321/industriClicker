@@ -4,7 +4,6 @@ export const PRESTIGE_COMPANY_BALANCE_SOURCE_ID = 'company-balance';
 export const PRESTIGE_COMPANY_ASSETS_SOURCE_ID = 'company-assets';
 export const PRESTIGE_FACILITY_CONDITION_SOURCE_ID = 'facility-condition';
 export const PRESTIGE_SALES_HALF_LIFE_FOREGROUND_HOURS = 5;
-export const PRESTIGE_FINANCE_PENALTY_HALF_LIFE_FOREGROUND_HOURS = 8;
 export const PRESTIGE_CASH_WEIGHT = 0.25;
 /** Soft scale for UI presentation only; prestige itself remains unbounded. */
 export const PRESTIGE_PRESENTATION_SCALE = 100;
@@ -23,5 +22,4 @@ export const PRESTIGE_EVENT_TYPES = [
   'facility_condition',
   'sales_order',
   'achievement',
-  'finance_penalty',
 ] as const;

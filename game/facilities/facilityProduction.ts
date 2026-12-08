@@ -2,7 +2,7 @@ import type { Inventory } from '@/game/inventory';
 import { calculateOutputQuality, calculateWeightedInputQ, type OutputQualityBreakdown } from '@/game/quality';
 import { getRecipe, type Recipe, type RecipeInput, type RecipeInputEffects, type RecipeName, type RecipeOutput } from '@/game/recipes';
 import type { ResourceType } from '@/game/resources';
-import { FACILITY_PRODUCTION_CONDITION_LOSS_PER_CYCLE, FACILITY_PRODUCTION_CONDITION_LOSS_PER_WORK_UNIT, FACILITY_PRODUCTION_ORDER, FACILITY_STAFF_WORK_PER_WORKER_PER_MINUTE } from './facilityConstants';
+import { FACILITY_PRODUCTION_CONDITION_LOSS_PER_CYCLE, FACILITY_PRODUCTION_CONDITION_LOSS_PER_WORK_UNIT, FACILITY_PRODUCTION_ORDER } from './facilityConstants';
 import type { FacilityView } from './facility';
 import type { FacilityCollection } from './facilityCollection';
 
@@ -147,16 +147,7 @@ export function calculateFacilityEffectiveWork(
 ): number {
   if (!Number.isFinite(baseWork) || baseWork <= 0) return 0;
 
-  const availableWorkers = Math.max(0, facility.assignedWorkers - (facility.staffTraining?.workers ?? 0));
-  const staffingEfficiency = Math.max(0, facility.staffingEfficiency);
-  const staffWork = baseWork
-    * availableWorkers
-    * FACILITY_STAFF_WORK_PER_WORKER_PER_MINUTE
-    * staffingEfficiency;
-
-  // Base facility work is also subject to staffing. Otherwise an empty or
-  // fully ineffective facility continues producing at its baseline speed.
-  return (baseWork * Math.max(1, facility.sizeMultiplier) * staffingEfficiency + staffWork)
+  return baseWork * Math.max(1, facility.sizeMultiplier)
     * facility.conditionEfficiency
     * facility.speedUpgradeWorkSpeedMultiplier
     * recipeResearchWorkSpeedMultiplier;
@@ -240,7 +231,6 @@ export function advanceAllFacilityProduction(
             inventory.add(output.resourceType, amount, qualityBreakdown.outputQ, outputSourceCostPerUnit);
             outputs.push({ facilityId: facilityView.id, facilityType: facilityView.facilityType, recipeName: activeRecipe.name, resourceType: output.resourceType, amount, quality: qualityBreakdown.outputQ, sourceCostPerUnit: outputSourceCostPerUnit });
             facility.applyConditionLoss(getRecipeProductionConditionLoss(activeRecipe) * maintenanceFraction);
-            facility.gainStaffExperience(output.requiredWork ?? activeRecipe.requiredWork);
             outputProgress = 0;
           }
 
@@ -292,7 +282,6 @@ export function advanceAllFacilityProduction(
             outputs.push({ facilityId: facilityView.id, facilityType: facilityView.facilityType, recipeName: recipe.name, resourceType: output.resourceType, amount, quality: qualityBreakdown.outputQ, sourceCostPerUnit: outputSourceCostPerUnit });
           }
           facility.applyConditionLoss(getRecipeProductionConditionLoss(recipe));
-          facility.gainStaffExperience(recipe.requiredWork);
           facility.setRecipeInputQ(null);
           facility.setRecipeInputSourceCost(null);
           facility.setRecipeInputEffects(null);

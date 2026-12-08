@@ -1,10 +1,10 @@
 import { getRecipe, type RecipeInputEffects, type RecipeName } from '@/game/recipes';
 import type { ResourceType } from '@/game/resources';
 import { calculateAsymmetricalScaler01 } from '@/game/core/math/scaling';
-import { calculateProgressFromQuality, calculateUpgradeMaxQ } from '@/game/quality';
-import { FACILITY_BASE_STAFF_WAGE_PER_WORKER_PER_MINUTE, FACILITY_INITIAL_STAFF_QUALITY, FACILITY_REPAIR_EFFICIENCY_MULTIPLIER, FACILITY_STAFF_QUALITY_EXPERIENCE_PROGRESS_PER_WORK, FACILITY_STAFF_QUALITY_TREND_DECAY_RATE, FACILITY_STAFF_QUALITY_TREND_MEMORY_MINUTES, FACILITY_STAFF_TRAINING_QUALITY_PROGRESS_PER_WORKER, getFacilityDefaultSize, getFacilityDefinition, getFacilityMaxStaffWage, getFacilitySizeMultiplier, isValidFacilitySize } from './facilityConstants';
+import { calculateUpgradeMaxQ } from '@/game/quality';
+import { FACILITY_REPAIR_EFFICIENCY_MULTIPLIER, getFacilityDefaultSize, getFacilityDefinition, getFacilitySizeMultiplier, isValidFacilitySize } from './facilityConstants';
 import { FacilityType } from './facilityTypes';
-import { getConditionDecayMultiplier, getFacilityConditionEfficiency, getFacilityEfficiency, getFacilityMaximumWorkers, getFacilityStaffTargetWage, getFacilityUpgradePoints, getOutputUpgradeMultiplier, getOverstaffingConditionDecayMultiplier, getRequiredWorkers, getSpeedUpgradeWorkSpeedMultiplier, getStaffingEfficiency, getStaffQualityFromProgress, getStaffQualityWagePressurePerMinute, getStaffQualityWageProgressChangePerMinute, getWageEfficiency } from './facilityUpgrades';
+import { getConditionDecayMultiplier, getFacilityConditionEfficiency, getFacilityUpgradePoints, getOutputUpgradeMultiplier, getSpeedUpgradeWorkSpeedMultiplier } from './facilityUpgrades';
 
 /** Plain data used by the game snapshot and Expo SQLite adapter. */
 export type FacilitySnapshot = {
@@ -27,13 +27,7 @@ export type FacilitySnapshot = {
   speedUpgradeLevel: number;
   outputUpgradeLevel: number;
   conditionDecayUpgradeLevel: number;
-  assignedWorkers: number;
-  staffQualityProgress: number;
-  staffQualityTrend: 'rising' | 'falling' | 'steady';
-  pendingStaffingChange: { targetWorkers: number; initialWorkers: number; startedAtGameTimeMs: number; completesAtGameTimeMs: number } | null;
-  staffTraining: { workers: number; startedAtGameTimeMs: number; completesAtGameTimeMs: number } | null;
   pendingRepair?: { targetCondition: number; startedAtGameTimeMs: number; completesAtGameTimeMs: number } | null;
-  staffWagePerWorkerPerMinute: number;
   facilityCondition: number;
   autoRepairEnabled: boolean;
   autoRepairThreshold: number;
@@ -60,7 +54,6 @@ export type FacilityView = {
   qualityUpgradeLevel: number;
   infrastructureLevel: number;
   machineryLevel: number;
-  maximumWorkers: number;
   upgradePoints: number;
   spentUpgradePoints: number;
   availableUpgradePoints: number;
@@ -69,20 +62,7 @@ export type FacilityView = {
   outputUpgradeLevel: number;
   conditionDecayUpgradeLevel: number;
   conditionDecayMultiplier: number;
-  overstaffingConditionDecayMultiplier: number;
-  assignedWorkers: number;
-  staffQuality: number;
-  staffQualityProgress: number;
-  staffQualityTrend: 'rising' | 'falling' | 'steady';
-  staffQualityWageTrend: 'rising' | 'falling' | 'steady';
-  staffQualityWagePressurePerMinute: number;
-  staffWageTargetPerWorkerPerMinute: number;
-  pendingStaffingChange: { targetWorkers: number; initialWorkers: number; startedAtGameTimeMs: number; completesAtGameTimeMs: number } | null;
-  staffTraining: { workers: number; startedAtGameTimeMs: number; completesAtGameTimeMs: number } | null;
   pendingRepair: { targetCondition: number; startedAtGameTimeMs: number; completesAtGameTimeMs: number } | null;
-  staffWagePerWorkerPerMinute: number;
-  requiredWorkers: number;
-  staffingEfficiency: number;
   facilityCondition: number;
   conditionEfficiency: number;
   facilityEfficiency: number;
@@ -112,15 +92,7 @@ export class Facility {
   private speedUpgradeLevel = 0;
   private outputUpgradeLevel = 0;
   private conditionDecayUpgradeLevel = 0;
-  private assignedWorkers = 0;
-  private staffQualityProgress = 0;
-  private staffQualityTrend: 'rising' | 'falling' | 'steady' = 'steady';
-  private staffQualityTrendScore = 0;
-  private pendingStaffingChange: { targetWorkers: number; initialWorkers: number; startedAtGameTimeMs: number; completesAtGameTimeMs: number } | null = null;
-  private staffTraining: { workers: number; startedAtGameTimeMs: number; completesAtGameTimeMs: number } | null = null;
   private pendingRepair: { targetCondition: number; startedAtGameTimeMs: number; completesAtGameTimeMs: number } | null = null;
-  private staffWagePerWorkerPerMinute = FACILITY_BASE_STAFF_WAGE_PER_WORKER_PER_MINUTE;
-  private staffWageBaseMultiplier = 1;
   private facilityCondition = 1;
   private autoRepairEnabled = false;
   private autoRepairThreshold = 0.7;
@@ -139,30 +111,13 @@ export class Facility {
       : getFacilityDefaultSize(facilityType);
     if (suppliedSnapshot) {
       this.restore(suppliedSnapshot);
-    } else {
-      this.assignedWorkers = this.calculateRequiredWorkers();
-      this.staffQualityProgress = calculateProgressFromQuality(FACILITY_INITIAL_STAFF_QUALITY);
     }
   }
 
   getView(): FacilityView {
-    const requiredWorkers = this.calculateRequiredWorkers();
-    const maximumWorkers = this.calculateMaximumWorkers();
     const upgradePoints = getFacilityUpgradePoints(this.machineryLevel);
     const spentUpgradePoints = this.calculateSpentUpgradePoints();
-    const staffQuality = getStaffQualityFromProgress(this.staffQualityProgress);
-    const targetWage = getFacilityStaffTargetWage(staffQuality, this.staffWageBaseMultiplier);
-    const staffQualityWageTrend = this.assignedWorkers <= 0
-      ? 'steady'
-      : this.staffWagePerWorkerPerMinute > targetWage
-      ? 'rising'
-      : this.staffWagePerWorkerPerMinute < targetWage ? 'falling' : 'steady';
-    const staffQualityWagePressurePerMinute = this.assignedWorkers <= 0
-      ? 0
-      : getStaffQualityWagePressurePerMinute(this.staffQualityProgress, this.staffWagePerWorkerPerMinute, targetWage);
-    const availableWorkers = Math.max(0, this.assignedWorkers - (this.staffTraining?.workers ?? 0));
-    const staffingEfficiency = getStaffingEfficiency(availableWorkers, requiredWorkers, this.staffWagePerWorkerPerMinute, staffQuality, targetWage);
-    const facilityEfficiency = getFacilityEfficiency(staffingEfficiency, this.facilityCondition) * (this.pendingRepair ? FACILITY_REPAIR_EFFICIENCY_MULTIPLIER : 1);
+    const facilityEfficiency = getFacilityConditionEfficiency(this.facilityCondition) * (this.pendingRepair ? FACILITY_REPAIR_EFFICIENCY_MULTIPLIER : 1);
     return {
       id: this.id,
       facilityType: this.facilityType,
@@ -182,7 +137,6 @@ export class Facility {
       qualityUpgradeLevel: this.qualityUpgradeLevel,
       infrastructureLevel: this.infrastructureLevel,
       machineryLevel: this.machineryLevel,
-      maximumWorkers,
       upgradePoints,
       spentUpgradePoints,
       availableUpgradePoints: Math.max(0, upgradePoints - spentUpgradePoints),
@@ -191,20 +145,7 @@ export class Facility {
       outputUpgradeLevel: this.outputUpgradeLevel,
       conditionDecayUpgradeLevel: this.conditionDecayUpgradeLevel,
       conditionDecayMultiplier: getConditionDecayMultiplier(this.conditionDecayUpgradeLevel),
-      overstaffingConditionDecayMultiplier: getOverstaffingConditionDecayMultiplier(this.assignedWorkers, requiredWorkers),
-      assignedWorkers: this.assignedWorkers,
-      staffQuality,
-      staffQualityProgress: this.staffQualityProgress,
-      staffQualityTrend: this.staffQualityTrend,
-      staffQualityWageTrend,
-      staffQualityWagePressurePerMinute,
-      staffWageTargetPerWorkerPerMinute: targetWage,
-      pendingStaffingChange: this.pendingStaffingChange ? { ...this.pendingStaffingChange } : null,
-      staffTraining: this.staffTraining ? { ...this.staffTraining } : null,
       pendingRepair: this.pendingRepair ? { ...this.pendingRepair } : null,
-      staffWagePerWorkerPerMinute: this.staffWagePerWorkerPerMinute,
-      requiredWorkers,
-      staffingEfficiency,
       facilityCondition: this.facilityCondition,
       conditionEfficiency: getFacilityConditionEfficiency(this.facilityCondition) * (this.pendingRepair ? FACILITY_REPAIR_EFFICIENCY_MULTIPLIER : 1),
       facilityEfficiency,
@@ -216,26 +157,8 @@ export class Facility {
     };
   }
 
-  private calculateRequiredWorkers(): number {
-    const baseWorkers = getFacilityDefinition(this.facilityType).baseWorkers * getFacilitySizeMultiplier(this.facilityType, this.sizeHectares);
-    return Math.ceil(baseWorkers + this.calculateSpentUpgradePoints());
-  }
-
-  private calculateMaximumWorkers(): number {
-    return getFacilityMaximumWorkers(getFacilityDefinition(this.facilityType).baseWorkers * getFacilitySizeMultiplier(this.facilityType, this.sizeHectares), this.infrastructureLevel);
-  }
-
   private calculateSpentUpgradePoints(): number {
     return this.speedUpgradeLevel + this.outputUpgradeLevel + this.conditionDecayUpgradeLevel + Math.max(0, this.qualityUpgradeLevel - 1);
-  }
-
-  setAssignedWorkers(workerCount: number): boolean {
-    if (!Number.isInteger(workerCount) || workerCount < 0 || workerCount > this.calculateMaximumWorkers()) {
-      return false;
-    }
-
-    this.assignedWorkers = workerCount;
-    return true;
   }
 
   upgradeSpeed(): void {
@@ -273,59 +196,6 @@ export class Facility {
     return this.setProductionCycle([recipeName]);
   }
 
-  scheduleStaffingChange(targetWorkers: number, startedAtGameTimeMs: number, completesAtGameTimeMs: number): boolean {
-    if (!Number.isInteger(targetWorkers) || targetWorkers < 0 || targetWorkers > this.calculateMaximumWorkers() || !Number.isFinite(startedAtGameTimeMs) || startedAtGameTimeMs < 0 || !Number.isFinite(completesAtGameTimeMs) || completesAtGameTimeMs <= startedAtGameTimeMs || this.pendingStaffingChange || this.staffTraining) return false;
-    this.pendingStaffingChange = { targetWorkers, initialWorkers: this.assignedWorkers, startedAtGameTimeMs, completesAtGameTimeMs };
-    return true;
-  }
-
-  setStaffWageBaseMultiplier(multiplier: number): void {
-    this.staffWageBaseMultiplier = Number.isFinite(multiplier) ? Math.max(0.1, multiplier) : 1;
-  }
-
-  getStaffWageBaseMultiplier(): number {
-    return this.staffWageBaseMultiplier;
-  }
-
-  processStaffingChange(currentGameTimeMs: number): boolean {
-    if (!this.pendingStaffingChange || currentGameTimeMs < this.pendingStaffingChange.startedAtGameTimeMs) return false;
-    const change = this.pendingStaffingChange;
-    const progress = Math.min(1, Math.max(0, (currentGameTimeMs - change.startedAtGameTimeMs) / (change.completesAtGameTimeMs - change.startedAtGameTimeMs)));
-    const targetWorkers = Math.round(change.initialWorkers + (change.targetWorkers - change.initialWorkers) * progress);
-    const previousQuality = getStaffQualityFromProgress(this.staffQualityProgress);
-    if (targetWorkers > this.assignedWorkers) {
-      const hiredWorkers = targetWorkers - this.assignedWorkers;
-      const currentQuality = getStaffQualityFromProgress(this.staffQualityProgress);
-      const hireQuality = Math.max(1, Math.min(FACILITY_INITIAL_STAFF_QUALITY, getWageEfficiency(this.staffWagePerWorkerPerMinute, getFacilityStaffTargetWage(currentQuality, this.staffWageBaseMultiplier)) * FACILITY_INITIAL_STAFF_QUALITY));
-      const mixedQuality = (this.assignedWorkers * currentQuality + hiredWorkers * hireQuality) / targetWorkers;
-      this.staffQualityProgress = calculateProgressFromQuality(mixedQuality);
-    } else if (targetWorkers < this.assignedWorkers && this.assignedWorkers > 0) {
-      // Staff Quality represents pooled facility knowledge. Firing removes the
-      // fired workers' proportional share of that knowledge from the group.
-      const currentQuality = getStaffQualityFromProgress(this.staffQualityProgress);
-      const remainingQuality = currentQuality * (targetWorkers / this.assignedWorkers);
-      this.staffQualityProgress = calculateProgressFromQuality(remainingQuality);
-    }
-    this.recordStaffQualityChange(previousQuality);
-    const changed = this.assignedWorkers !== targetWorkers;
-    this.assignedWorkers = targetWorkers;
-    if (progress >= 1) this.pendingStaffingChange = null;
-    return changed;
-  }
-
-  scheduleStaffTraining(workers: number, startedAtGameTimeMs: number, completesAtGameTimeMs: number): boolean {
-    if (!Number.isInteger(workers) || workers <= 0 || this.pendingStaffingChange || !Number.isFinite(startedAtGameTimeMs) || !Number.isFinite(completesAtGameTimeMs) || completesAtGameTimeMs <= startedAtGameTimeMs) return false;
-    const durationMs = completesAtGameTimeMs - startedAtGameTimeMs;
-    if (this.staffTraining) {
-      if (this.staffTraining.workers + workers > this.assignedWorkers) return false;
-      this.staffTraining = { ...this.staffTraining, workers: this.staffTraining.workers + workers };
-      return true;
-    }
-    if (workers > this.assignedWorkers) return false;
-    this.staffTraining = { workers, startedAtGameTimeMs, completesAtGameTimeMs };
-    return true;
-  }
-
   scheduleRepair(targetCondition: number, startedAtGameTimeMs: number, completesAtGameTimeMs: number): boolean {
     if (this.pendingRepair || !Number.isFinite(targetCondition) || targetCondition <= this.facilityCondition || targetCondition > 1 || !Number.isFinite(startedAtGameTimeMs) || !Number.isFinite(completesAtGameTimeMs) || completesAtGameTimeMs <= startedAtGameTimeMs) return false;
     this.pendingRepair = { targetCondition, startedAtGameTimeMs, completesAtGameTimeMs };
@@ -336,71 +206,6 @@ export class Facility {
     if (!this.pendingRepair || currentGameTimeMs < this.pendingRepair.completesAtGameTimeMs) return false;
     this.facilityCondition = Math.max(this.facilityCondition, this.pendingRepair.targetCondition);
     this.pendingRepair = null;
-    return true;
-  }
-
-  processStaffTraining(currentGameTimeMs: number): boolean {
-    if (!this.staffTraining || currentGameTimeMs < this.staffTraining.completesAtGameTimeMs) return false;
-    const workers = this.staffTraining.workers;
-    const previousQuality = getStaffQualityFromProgress(this.staffQualityProgress);
-    this.staffQualityProgress += workers * FACILITY_STAFF_TRAINING_QUALITY_PROGRESS_PER_WORKER;
-    this.recordStaffQualityChange(previousQuality);
-    this.staffTraining = null;
-    return true;
-  }
-
-  pauseStaffTraining(elapsedMilliseconds: number): boolean {
-    if (!this.staffTraining || !Number.isFinite(elapsedMilliseconds) || elapsedMilliseconds <= 0) return false;
-    this.staffTraining.completesAtGameTimeMs += elapsedMilliseconds;
-    return true;
-  }
-
-  advanceStaffQuality(elapsedMinutes: number): boolean {
-    if (!Number.isFinite(elapsedMinutes) || elapsedMinutes <= 0) {
-      return false;
-    }
-    this.staffQualityTrendScore *= Math.exp(-FACILITY_STAFF_QUALITY_TREND_DECAY_RATE * elapsedMinutes / FACILITY_STAFF_QUALITY_TREND_MEMORY_MINUTES);
-    if (this.assignedWorkers <= 0) {
-      this.updateStaffQualityTrend();
-      return false;
-    }
-    const previousQuality = getStaffQualityFromProgress(this.staffQualityProgress);
-    const currentQuality = previousQuality;
-    const change = getStaffQualityWageProgressChangePerMinute(this.staffWagePerWorkerPerMinute, getFacilityStaffTargetWage(currentQuality, this.staffWageBaseMultiplier)) * elapsedMinutes;
-    const next = Math.max(0, this.staffQualityProgress + change);
-    if (next === this.staffQualityProgress) {
-      this.updateStaffQualityTrend();
-      return false;
-    }
-    this.staffQualityProgress = next;
-    this.recordStaffQualityChange(previousQuality);
-    return true;
-  }
-
-  gainStaffExperience(recipeRequiredWork: number): void {
-    const availableWorkers = Math.max(0, this.assignedWorkers - (this.staffTraining?.workers ?? 0));
-    if (!Number.isFinite(recipeRequiredWork) || recipeRequiredWork <= 0 || availableWorkers <= 0) return;
-    const previousQuality = getStaffQualityFromProgress(this.staffQualityProgress);
-    this.staffQualityProgress += Math.sqrt(recipeRequiredWork) * FACILITY_STAFF_QUALITY_EXPERIENCE_PROGRESS_PER_WORK;
-    this.recordStaffQualityChange(previousQuality);
-  }
-
-  private updateStaffQualityTrend(): void {
-    this.staffQualityTrend = this.staffQualityTrendScore > 0.0001
-      ? 'rising'
-      : this.staffQualityTrendScore < -0.0001 ? 'falling' : 'steady';
-  }
-
-  private recordStaffQualityChange(previousQuality: number): void {
-    const nextQuality = getStaffQualityFromProgress(this.staffQualityProgress);
-    this.staffQualityTrendScore += nextQuality - previousQuality;
-    this.updateStaffQualityTrend();
-  }
-
-  setStaffWagePerWorkerPerMinute(wage: number): boolean {
-    const targetWage = getFacilityStaffTargetWage(getStaffQualityFromProgress(this.staffQualityProgress), this.staffWageBaseMultiplier);
-    if (!Number.isFinite(wage) || wage < 0 || wage > getFacilityMaxStaffWage(targetWage)) return false;
-    this.staffWagePerWorkerPerMinute = wage;
     return true;
   }
 
@@ -455,8 +260,7 @@ export class Facility {
 
     const scaledLoss = loss
       * calculateAsymmetricalScaler01(this.facilityCondition)
-      * getConditionDecayMultiplier(this.conditionDecayUpgradeLevel)
-      * getOverstaffingConditionDecayMultiplier(this.assignedWorkers, this.calculateRequiredWorkers());
+      * getConditionDecayMultiplier(this.conditionDecayUpgradeLevel);
     this.facilityCondition = Math.max(0, this.facilityCondition - scaledLoss);
     return true;
   }
@@ -554,13 +358,7 @@ export class Facility {
       speedUpgradeLevel: this.speedUpgradeLevel,
       outputUpgradeLevel: this.outputUpgradeLevel,
       conditionDecayUpgradeLevel: this.conditionDecayUpgradeLevel,
-      assignedWorkers: this.assignedWorkers,
-      staffQualityProgress: this.staffQualityProgress,
-      staffQualityTrend: this.staffQualityTrend,
-      pendingStaffingChange: this.pendingStaffingChange ? { ...this.pendingStaffingChange } : null,
-      staffTraining: this.staffTraining ? { ...this.staffTraining } : null,
       pendingRepair: this.pendingRepair ? { ...this.pendingRepair } : null,
-      staffWagePerWorkerPerMinute: this.staffWagePerWorkerPerMinute,
       facilityCondition: this.facilityCondition,
       autoRepairEnabled: this.autoRepairEnabled,
       autoRepairThreshold: this.autoRepairThreshold,
@@ -606,19 +404,6 @@ export class Facility {
     this.speedUpgradeLevel = isValidUpgradeLevel(snapshot.speedUpgradeLevel) ? snapshot.speedUpgradeLevel : 0;
     this.outputUpgradeLevel = isValidUpgradeLevel(snapshot.outputUpgradeLevel) ? snapshot.outputUpgradeLevel : 0;
     this.conditionDecayUpgradeLevel = isValidUpgradeLevel(snapshot.conditionDecayUpgradeLevel) ? snapshot.conditionDecayUpgradeLevel : 0;
-    this.assignedWorkers = isValidWorkerCount(snapshot.assignedWorkers) && snapshot.assignedWorkers <= this.calculateMaximumWorkers()
-      ? snapshot.assignedWorkers
-      : this.calculateRequiredWorkers();
-    this.staffQualityProgress = isValidQualityProgress(snapshot.staffQualityProgress)
-      ? snapshot.staffQualityProgress
-      : calculateProgressFromQuality(FACILITY_INITIAL_STAFF_QUALITY);
-    this.staffQualityTrendScore = snapshot.staffQualityTrend === 'rising' ? 1 : snapshot.staffQualityTrend === 'falling' ? -1 : 0;
-    this.updateStaffQualityTrend();
-    this.pendingStaffingChange = isValidPendingStaffingChange(snapshot.pendingStaffingChange) ? { ...snapshot.pendingStaffingChange } : null;
-    this.staffTraining = snapshot.staffTraining && Number.isInteger(snapshot.staffTraining.workers) && snapshot.staffTraining.workers > 0 && Number.isFinite(snapshot.staffTraining.startedAtGameTimeMs) && Number.isFinite(snapshot.staffTraining.completesAtGameTimeMs) && snapshot.staffTraining.completesAtGameTimeMs > snapshot.staffTraining.startedAtGameTimeMs ? { ...snapshot.staffTraining } : null;
-    this.staffWagePerWorkerPerMinute = isValidStaffWage(snapshot.staffWagePerWorkerPerMinute)
-      ? snapshot.staffWagePerWorkerPerMinute
-      : FACILITY_BASE_STAFF_WAGE_PER_WORKER_PER_MINUTE;
     this.facilityCondition = isValidFacilityCondition(snapshot.facilityCondition)
       ? snapshot.facilityCondition
       : 1;
@@ -651,30 +436,6 @@ function isValidUpgradeLevel(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0;
 }
 
-function isValidWorkerCount(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
-}
-
 function isValidFacilityCondition(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1;
-}
-
-function isValidStaffWage(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= getFacilityMaxStaffWage();
-}
-
-function isValidQualityProgress(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
-}
-
-function isValidPendingStaffingChange(value: unknown): value is { targetWorkers: number; initialWorkers: number; startedAtGameTimeMs: number; completesAtGameTimeMs: number } {
-  return typeof value === 'object' && value !== null
-    && isValidWorkerCount((value as { targetWorkers?: unknown }).targetWorkers)
-    && isValidWorkerCount((value as { initialWorkers?: unknown }).initialWorkers)
-    && typeof (value as { startedAtGameTimeMs?: unknown }).startedAtGameTimeMs === 'number'
-    && Number.isFinite((value as { startedAtGameTimeMs: number }).startedAtGameTimeMs)
-    && (value as { startedAtGameTimeMs: number }).startedAtGameTimeMs >= 0
-    && typeof (value as { completesAtGameTimeMs?: unknown }).completesAtGameTimeMs === 'number'
-    && Number.isFinite((value as { completesAtGameTimeMs: number }).completesAtGameTimeMs)
-    && (value as { completesAtGameTimeMs: number }).completesAtGameTimeMs > (value as { startedAtGameTimeMs: number }).startedAtGameTimeMs;
 }

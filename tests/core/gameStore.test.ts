@@ -85,58 +85,21 @@ describe('market autobuy', () => {
 });
 
 describe('market sales', () => {
-  it('debits household cash and removes fulfilled population purchases from Local Market stock', () => {
+  it('continues a no-input facility at zero cash without wage or household activity', () => {
     const state = useGameStore.getState();
-    const definition = FACILITIES[FacilityType.Farm];
-    const snapshot = createStartingGameSnapshot(0);
-    snapshot.population.householdBalance = 100;
-    state.restoreSnapshot(snapshot);
-    state.setAdminBalance(1_000);
-    state.setInventoryAmount(ResourceType.ConstructionMaterials, definition.constructionMaterialsCost);
-    state.setInventoryAmount(ResourceType.IndustrialMachines, definition.industrialMachinesCost);
-    expect(state.buildFacility(FacilityType.Farm)).toBe(true);
-    expect(useGameStore.getState().facilities.get('farm-1')?.setAssignedWorkers(1)).toBe(true);
-    const grainSupplyBefore = useGameStore.getState().market.getLocalEntry(ResourceType.Grain).supply;
-    const householdBalanceBefore = useGameStore.getState().population.getHouseholdBalance();
-
-    state.advanceGameTime(1_000);
-
-    const current = useGameStore.getState();
-    expect(current.market.getLocalEntry(ResourceType.Grain).supply).toBeLessThan(grainSupplyBefore);
-    expect(current.population.getHouseholdBalance()).toBeLessThan(householdBalanceBefore + 1 / 60);
-  });
-
-  it('charges staff wages every foreground second while aggregating the finance history, then pauses when the next wage cannot be paid', () => {
-    const state = useGameStore.getState();
-    const definition = FACILITIES[FacilityType.Farm];
+    const definition = FACILITIES[FacilityType.SolarPlant];
     state.restoreSnapshot(createStartingGameSnapshot(0));
-    state.setAdminBalance(1_000);
+    state.setAdminBalance(10_000);
     state.setInventoryAmount(ResourceType.ConstructionMaterials, definition.constructionMaterialsCost);
     state.setInventoryAmount(ResourceType.IndustrialMachines, definition.industrialMachinesCost);
-    expect(state.buildFacility(FacilityType.Farm)).toBe(true);
-    expect(state.setFacilityStaffWage('farm-1', 60)).toBe(true);
-    const farm = useGameStore.getState().facilities.get('farm-1')!;
-    expect(farm.setAssignedWorkers(1)).toBe(true);
-    expect(farm.setActiveRecipe(RecipeName.GrowGrain)).toBe(true);
-    state.setAdminBalance(1);
-    const wageEventCountBefore = useGameStore.getState().finance.getTransactions()
-      .filter((transaction) => transaction.source === 'facility-staff-wage')
-      .reduce((total, transaction) => total + transaction.occurrenceCount, 0);
-
-    state.advanceGameTime(1_000);
-
-    expect(useGameStore.getState().finance.getBalance()).toBeCloseTo(0);
-    expect(useGameStore.getState().finance.getTransactions()
-      .filter((transaction) => transaction.source === 'facility-staff-wage')
-      .reduce((total, transaction) => total + transaction.occurrenceCount, 0)).toBe(wageEventCountBefore + 1);
-    expect(useGameStore.getState().facilities.get('farm-1')!.getView().isActive).toBe(true);
-
-    state.advanceGameTime(1_000);
-
-    expect(useGameStore.getState().finance.getTransactions()
-      .filter((transaction) => transaction.source === 'facility-staff-wage')
-      .reduce((total, transaction) => total + transaction.occurrenceCount, 0)).toBe(wageEventCountBefore + 1);
-    expect(useGameStore.getState().facilities.get('farm-1')!.getView().isActive).toBe(false);
+    expect(state.buildFacility(FacilityType.SolarPlant)).toBe(true);
+    expect(useGameStore.getState().facilities.get('solar-plant-1')?.setActiveRecipe(RecipeName.SolarPower)).toBe(true);
+    state.setAdminBalance(0);
+    state.advanceGameTime(60_000);
+    const current = useGameStore.getState();
+    expect(current.facilities.get('solar-plant-1')?.getView().isActive).toBe(true);
+    expect(current.facilities.get('solar-plant-1')?.getView().recipeProgress[RecipeName.SolarPower]).toBeGreaterThan(0);
+    expect(current.finance.getBalance()).toBe(0);
   });
 
   it('rejects snapshots missing or carrying obsolete inventory/resource-flow fields', () => {
@@ -144,8 +107,7 @@ describe('market sales', () => {
     expect(isGameSnapshot(snapshot)).toBe(true);
     const { highestFacilityOutputQuality: _highestFacilityOutputQuality, ...staleResourceFlow } = snapshot.resourceFlow;
     expect(isGameSnapshot({ ...snapshot, resourceFlow: staleResourceFlow })).toBe(false);
-    expect(isGameSnapshot({ ...snapshot, population: {} })).toBe(false);
-    expect(isGameSnapshot({ ...snapshot, population: { ...snapshot.population, currentMinuteConsumption: {} } })).toBe(false);
+    expect(isGameSnapshot({ ...snapshot, formatVersion: 2 })).toBe(false);
     const { sourceCostPerUnit: _sourceCostPerUnit, ...staleInventoryEntry } = snapshot.inventory.entries[ResourceType.Grain];
     expect(isGameSnapshot({
       ...snapshot,
@@ -174,60 +136,6 @@ describe('market sales', () => {
     const obsoleteTransactions = snapshot.finance.transactions.map(({ occurrenceCount: _occurrenceCount, ...transaction }) => transaction);
 
     expect(isGameSnapshot({ ...snapshot, finance: { ...snapshot.finance, transactions: obsoleteTransactions } })).toBe(false);
-  });
-
-  it('persists staffing transactions and current staff state as a valid snapshot', () => {
-    const state = useGameStore.getState();
-    const definition = FACILITIES[FacilityType.Farm];
-    state.restoreSnapshot(createStartingGameSnapshot(0));
-    state.setAdminBalance(10_000);
-    state.setInventoryAmount(ResourceType.ConstructionMaterials, definition.constructionMaterialsCost);
-    state.setInventoryAmount(ResourceType.IndustrialMachines, definition.industrialMachinesCost);
-    expect(state.buildFacility(FacilityType.Farm)).toBe(true);
-    expect(state.setFacilityStaffing('farm-1', 3, 1)).toBe(true);
-
-    const snapshot = useGameStore.getState().createSnapshot();
-    expect(isGameSnapshot(snapshot)).toBe(true);
-    expect(snapshot.finance.transactions.some((transaction) => transaction.source === 'facility-staffing')).toBe(true);
-    expect(snapshot.facilities.facilities[0]?.pendingStaffingChange?.targetWorkers).toBe(3);
-  });
-
-  it('keeps staffing and wage unchanged when an atomic staffing command cannot pay', () => {
-    const state = useGameStore.getState();
-    const definition = FACILITIES[FacilityType.Farm];
-    state.restoreSnapshot(createStartingGameSnapshot(0));
-    state.setAdminBalance(10_000);
-    state.setInventoryAmount(ResourceType.ConstructionMaterials, definition.constructionMaterialsCost);
-    state.setInventoryAmount(ResourceType.IndustrialMachines, definition.industrialMachinesCost);
-    expect(state.buildFacility(FacilityType.Farm)).toBe(true);
-    state.setAdminBalance(0);
-    expect(state.setFacilityStaffing('farm-1', 4, 1)).toBe(false);
-
-    const snapshot = useGameStore.getState().createSnapshot();
-    const facility = snapshot.facilities.facilities[0]!;
-    expect(facility.assignedWorkers).toBe(definition.baseWorkers);
-    expect(facility.staffWagePerWorkerPerMinute).toBe(1);
-    expect(facility.pendingStaffingChange).toBeNull();
-    expect(snapshot.finance.transactions.filter((transaction) => transaction.source === 'facility-staffing')).toHaveLength(0);
-  });
-
-  it('rejects impossible staff activity combinations and out-of-range wages', () => {
-    const state = useGameStore.getState();
-    state.restoreSnapshot(createStartingGameSnapshot(0));
-    state.setAdminBalance(10_000);
-    const definition = FACILITIES[FacilityType.Farm];
-    state.setInventoryAmount(ResourceType.ConstructionMaterials, definition.constructionMaterialsCost);
-    state.setInventoryAmount(ResourceType.IndustrialMachines, definition.industrialMachinesCost);
-    expect(state.buildFacility(FacilityType.Farm)).toBe(true);
-    const current = useGameStore.getState().createSnapshot();
-    const savedFacility = current.facilities.facilities[0]!;
-    const withInvalidActivities = { ...current, facilities: { ...current.facilities, facilities: [{ ...savedFacility,
-      pendingStaffingChange: { targetWorkers: savedFacility.assignedWorkers!, initialWorkers: savedFacility.assignedWorkers!, startedAtGameTimeMs: 1, completesAtGameTimeMs: 2 },
-      staffTraining: { workers: 1, startedAtGameTimeMs: 1, completesAtGameTimeMs: 2 },
-    }] } };
-    expect(isGameSnapshot(withInvalidActivities)).toBe(false);
-    const withInvalidWage = { ...current, facilities: { ...current.facilities, facilities: [{ ...savedFacility, staffWagePerWorkerPerMinute: 1_000_000 }] } };
-    expect(isGameSnapshot(withInvalidWage)).toBe(false);
   });
 
   it('pays a higher-quality inventory at its own quality-adjusted, slippage-aware price', () => {
@@ -332,15 +240,11 @@ describe('sales order fulfilment', () => {
       facilities: fulfilledState.facilities,
       research: fulfilledState.research,
     });
-    const liabilities = fulfilledState.finance.getLoans()
-      .filter((loan) => loan.status !== 'repaid')
-      .reduce((total, loan) => total + loan.remainingBalance, 0);
     const assetsEvent = fulfilledState.prestige.getEvents()
       .find((event) => event.sourceId === PRESTIGE_COMPANY_ASSETS_SOURCE_ID);
 
     expect(assetsEvent?.amountBase).toBe(calculateCompanyAssetsPrestige({
       assetBookValue: assets.totalAssets,
-      liabilities,
     }));
   });
 });
@@ -363,7 +267,7 @@ describe('facility construction inputs', () => {
   it('creates the requested standard starting resources', () => {
     const snapshot = createStartingGameSnapshot(0);
 
-    expect(snapshot.finance.balance).toBe(200);
+    expect(snapshot.finance.balance).toBe(500);
     expect(snapshot.inventory.entries[ResourceType.ConstructionMaterials]?.quantity).toBe(10);
     expect(snapshot.inventory.entries[ResourceType.IndustrialMachines]?.quantity).toBe(3);
   });
@@ -424,7 +328,7 @@ describe('facility construction inputs', () => {
     expect(state.repairFacility('farm-1')).toBe(true);
     expect(useGameStore.getState().facilities.get('farm-1')!.getView().pendingRepair).not.toBeNull();
     state.advanceGameTime(301_000);
-    expect(useGameStore.getState().facilities.get('farm-1')!.getView().facilityCondition).toBeCloseTo(1, 2);
+    expect(useGameStore.getState().facilities.get('farm-1')!.getView().facilityCondition).toBeGreaterThan(0.99);
     expect(useGameStore.getState().facilities.get('farm-1')!.getView().pendingRepair).toBeNull();
     expect(useGameStore.getState().inventory.getAmount(ResourceType.ConstructionMaterials)).toBe(0);
     expect(useGameStore.getState().inventory.getAmount(ResourceType.IndustrialMachines)).toBe(0);
@@ -467,7 +371,7 @@ describe('facility construction inputs', () => {
     expect(useGameStore.getState().facilities.get('farm-1')!.getView().pendingRepair).not.toBeNull();
     state.advanceGameTime(301_000);
 
-    expect(useGameStore.getState().facilities.get('farm-1')!.getView().facilityCondition).toBeCloseTo(1, 2);
+    expect(useGameStore.getState().facilities.get('farm-1')!.getView().facilityCondition).toBeGreaterThan(0.99);
     expect(useGameStore.getState().facilities.get('farm-1')!.getView().pendingRepair).toBeNull();
     expect(useGameStore.getState().facilityMaintenance.getRepairedCondition()).toBeGreaterThan(0.49);
     expect(useGameStore.getState().inventory.getAmount(ResourceType.ConstructionMaterials)).toBe(0);

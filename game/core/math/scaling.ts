@@ -2,7 +2,7 @@
  * Exponential growth for non-negative level-based values.
  *
  * Consumers:
- * - `game/facilities/facilityUpgrades.ts` for upgrade costs and worker requirements.
+ * - `game/facilities/facilityUpgrades.ts` for upgrade costs.
  *
  * Maintenance note: Future coding AIs adding a consumer must register it in
  * this comment and keep the consumer list current.
@@ -21,7 +21,8 @@ export function scaleExponential(baseValue: number, level: number, growthFactor:
  * This makes each level useful while giving later levels smaller gains.
  *
  * Consumers:
- * - `game/facilities/facilityUpgrades.ts` for speed, output, and staffing bonuses.
+ * - `game/facilities/facilityUpgrades.ts` for speed, output, and condition upgrades.
+ * - `game/research/research.ts` for recipe research speed.
  *
  * Maintenance note: Future coding AIs adding a consumer must register it in
  * this comment and keep the consumer list current.
@@ -33,21 +34,6 @@ export function calculateDiminishingBonus(level: number, maximumBonus: number, r
   }
 
   return maximumBonus * (1 - Math.exp(-rate * Math.max(0, level)));
-}
-
-/**
- * Maps a normalized distance to an exponentially increasing 0-1 effect.
- *
- * Consumers:
- * - `game/facilities/facilityUpgrades.ts` for wage pressure away from expected pay.
- */
-export function calculateExponentialScaler01(value: number, rate: number): number {
-  if (!Number.isFinite(value) || !Number.isFinite(rate) || rate <= 0) {
-    return 0;
-  }
-
-  const normalizedValue = Math.max(0, Math.min(1, value));
-  return (1 - Math.exp(-rate * normalizedValue)) / (1 - Math.exp(-rate));
 }
 
 export type NormalizationControlPoint = {
@@ -179,22 +165,4 @@ export function calculateAsymmetricalScaler01(value: number): number {
   // Minimal growth at the upper bound: the curve approaches 1 without exceeding it.
   // 0.99 → 0.995, 1.0 → 1.0
   return 0.995 + (x - 0.99) * 0.5;
-}
-
-/**
- * Raises a non-negative normalized value to make shortages increasingly costly.
- *
- * Consumers:
- * - `game/facilities/facilityUpgrades.ts` for understaffing efficiency.
- *
- * Maintenance note: Future coding AIs adding a consumer must register it in
- * this comment and keep the consumer list current.
- */
-export function calculatePowerPenalty(value: number, exponent: number): number {
-  // Invalid penalty inputs cannot produce a meaningful non-negative penalty.
-  if (!Number.isFinite(value) || !Number.isFinite(exponent) || exponent <= 0) {
-    return 0;
-  }
-
-  return Math.pow(Math.max(0, value), exponent);
 }

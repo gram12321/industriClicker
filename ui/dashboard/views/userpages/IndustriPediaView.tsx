@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Button, Card, List, Menu, Text } from 'react-native-paper';
 import { FACILITY_GROUPS, getFacilityDefinition } from '@/game/facilities';
 import { FINANCE_INITIAL_BALANCE } from '@/game/company/companyConstants';
-import { ECONOMY_INTEREST_MULTIPLIERS, ECONOMY_PHASES, ECONOMY_STAFF_WAGE_MULTIPLIERS, type EconomyPhase } from '@/game/finance';
+import { ECONOMY_PHASES, type EconomyPhase } from '@/game/finance';
 import { PRESTIGE_SALES_HALF_LIFE_FOREGROUND_HOURS } from '@/game/prestige';
 import type { Market, MarketDiffusionDetails } from '@/game/market';
 import { getResource, RESOURCE_GROUPS, RESOURCE_TYPES, ResourceType } from '@/game/resources';
@@ -37,7 +37,6 @@ export function IndustriPediaView({ companyPrestige, currentGameTimeMs, economyP
     {activeSection === 'market-flow' && <MarketFlowSection market={market} />}
     {activeSection === 'finance' && <FinanceSection />}
     {activeSection === 'economy' && <EconomySection economyPhase={economyPhase} />}
-    {activeSection === 'loans' && <LoansSection />}
     {activeSection === 'prestige' && <PrestigeSection />}
     {activeSection === 'achievements' && <AchievementsSection />}
     {activeSection === 'customer-domains' && <CustomerDomainsSection />}
@@ -46,7 +45,7 @@ export function IndustriPediaView({ companyPrestige, currentGameTimeMs, economyP
   </>;
 }
 
-export type IndustriPediaSection = 'resources' | 'facilities' | 'recipes' | 'market-flow' | 'finance' | 'economy' | 'loans' | 'prestige' | 'achievements' | 'customer-domains' | 'customer-types' | 'customers';
+export type IndustriPediaSection = 'resources' | 'facilities' | 'recipes' | 'market-flow' | 'finance' | 'economy' | 'prestige' | 'achievements' | 'customer-domains' | 'customer-types' | 'customers';
 
 const INDUSTRIPEDIA_SECTIONS: ReadonlyArray<{ id: IndustriPediaSection; label: string }> = [
   { id: 'resources', label: 'Resources' },
@@ -55,7 +54,6 @@ const INDUSTRIPEDIA_SECTIONS: ReadonlyArray<{ id: IndustriPediaSection; label: s
   { id: 'market-flow', label: 'Market flow' },
   { id: 'finance', label: 'Finance' },
   { id: 'economy', label: 'Economy' },
-  { id: 'loans', label: 'Loans' },
   { id: 'prestige', label: 'Prestige' },
   { id: 'achievements', label: 'Achievements' },
   { id: 'customer-domains', label: 'Customer domains' },
@@ -382,7 +380,7 @@ function FacilitiesSection() {
     {FACILITY_GROUPS.map((group) => <View key={group.id} style={localStyles.catalogueGroup}><Text style={styles.cardKicker}>{group.label}</Text>{group.facilities.map((facilityType) => {
       const facility = getFacilityDefinition(facilityType);
       return <Card key={facilityType} mode="contained" style={styles.featureCard}><Card.Content><List.Item
-        description={<View style={localStyles.facilityCostSummary}><View style={localStyles.iconValue}><Text style={styles.cardDescription}>Land:</Text><CurrencyValue value={facility.landCost} style={styles.cardDescription} /></View><View style={localStyles.iconValue}><Text style={styles.cardDescription}>Materials:</Text><Text style={styles.cardDescription}><TooltipResourceIcon resourceType={ResourceType.ConstructionMaterials} /> {formatNumber(facility.constructionMaterialsCost)}</Text><Text style={styles.cardDescription}>· {facility.baseWorkers} base workers</Text></View></View>}
+        description={<View style={localStyles.facilityCostSummary}><View style={localStyles.iconValue}><Text style={styles.cardDescription}>Land:</Text><CurrencyValue value={facility.landCost} style={styles.cardDescription} /></View><View style={localStyles.iconValue}><Text style={styles.cardDescription}>Materials:</Text><Text style={styles.cardDescription}><TooltipResourceIcon resourceType={ResourceType.ConstructionMaterials} /> {formatNumber(facility.constructionMaterialsCost)}</Text></View></View>}
         left={(props) => <List.Icon {...props} icon={facility.icon} />}
         title={facility.name}
       />
@@ -396,9 +394,8 @@ function FacilitiesSection() {
 function FacilityConditionReference() {
   return <Card mode="contained" style={styles.featureCard}><Card.Content style={localStyles.conditionReferenceContent}>
     <Text style={styles.cardKicker}>FACILITY EFFICIENCY</Text>
-    <Text style={styles.cardDescription}>Wear is fastest at high condition and slows as a facility approaches zero. One 1.00-work production cycle has almost the same base wear as one foreground minute. Excess staffing increases both wear sources exponentially.</Text>
-    <Text style={localStyles.formula}>Staff efficiency: 0.01 + 0.99 × ratio^1.6 when understaffed; 1 + 0.25 × (1 − e^(−0.7 × (ratio − 1))) when overstaffed. The ratio uses available workers and is multiplied by wage efficiency and Staff Quality.</Text>
-    <Text style={localStyles.formula}>Facility efficiency: staff efficiency × (1 − condition curve(1 − facility condition)); damage becomes increasingly costly.</Text>
+    <Text style={styles.cardDescription}>Wear is fastest at high condition and slows as a facility approaches zero. One 1.00-work production cycle has almost the same base wear as one foreground minute.</Text>
+    <Text style={localStyles.formula}>Facility efficiency: 1 - condition curve(1 - facility condition); damage becomes increasingly costly.</Text>
     <Text style={localStyles.formula}>Repair cost: <TooltipResourceIcon resourceType={ResourceType.ConstructionMaterials} /> construction-material cost × 0.9 × (1 − facility condition).</Text>
     <View style={localStyles.conditionTableRow}>
       <Text style={[localStyles.conditionTableCell, localStyles.conditionTableHeader]}>Time</Text>
@@ -419,8 +416,8 @@ function FacilityUpgradeReference() {
   return <Card mode="contained" style={styles.featureCard}><Card.Content style={localStyles.conditionReferenceContent}>
     <View style={localStyles.upgradeReferenceHeading}><TooltipMaterialIcon color={colors.primary} label="Upgrades" name={APP_ICONS.upgrade} size={16} /><Text style={styles.cardKicker}>FACILITY UPGRADES</Text></View>
     <Text style={styles.cardDescription}>Each facility has its own Speed, Output, and Condition upgrade tracks. Every new level costs euros, Construction Materials, and Industrial Machines, with all three inputs increasing by level.</Text>
-    <Text style={styles.cardDescription}>Speed upgrades complete production work faster. Output upgrades produce more from each finished cycle. Both raise the facility's worker requirement.</Text>
-    <Text style={styles.cardDescription}>Condition upgrades slow both passive and production wear without requiring more workers. Each level helps less than the last, but fully developed maintenance can reduce decay by almost 75%.</Text>
+    <Text style={styles.cardDescription}>Speed upgrades complete production work faster. Output upgrades produce more from each finished cycle.</Text>
+    <Text style={styles.cardDescription}>Condition upgrades slow both passive and production wear. Each level helps less than the last, but fully developed maintenance can reduce decay by almost 75%.</Text>
     <Text style={styles.cardKicker}>EXAMPLE LEVELS</Text>
     <UpgradeExample icon={APP_ICONS.speed} label="Speed" values="L0 x1.00 → L1 x1.16 → L5 x1.53" />
     <UpgradeExample icon={APP_ICONS.output} label="Output" values="L0 x1.00 → L1 x1.16 → L5 x1.59" />
@@ -495,14 +492,12 @@ function FinanceSection() {
 function EconomySection({ economyPhase }: { economyPhase: EconomyPhase }) {
   const salesEffects = SALES_ECONOMY_MULTIPLIERS[economyPhase];
   return <>
-    <SectionHeading eyebrow="ECONOMY" title="Economy phases" subtitle="The economy changes with foreground time and affects new customer orders and future loan offers." />
+    <SectionHeading eyebrow="ECONOMY" title="Economy phases" subtitle="The economy changes with foreground time and affects new customer orders." />
     <Card mode="contained" style={styles.featureCard}><Card.Content style={styles.cardContent}>
       <Text style={styles.cardKicker}>CURRENT PHASE</Text>
       <Text style={localStyles.economyCurrentPhase}>{economyPhase}</Text>
       <List.Item description={`${formatSignedPercent(salesEffects.acquisition - 1, { decimals: 0 })} versus Stable`} left={(props) => <List.Icon {...props} icon={APP_ICONS.salesOrders} />} title="New customer-order frequency" />
       <List.Item description={`${formatSignedPercent(salesEffects.bid - 1, { decimals: 0 })} versus Stable`} left={(props) => <List.Icon {...props} icon={APP_ICONS.bid} />} title="New customer bid premiums" />
-      <List.Item description={`${formatSignedPercent(ECONOMY_INTEREST_MULTIPLIERS[economyPhase] - 1, { decimals: 0 })} versus Stable`} left={(props) => <List.Icon {...props} icon={APP_ICONS.financeHistory} />} title="Future loan-offer rates" />
-      <List.Item description={`${formatSignedPercent(ECONOMY_STAFF_WAGE_MULTIPLIERS[economyPhase] - 1, { decimals: 0 })} versus Stable, before Staff Quality`} left={(props) => <List.Icon {...props} icon={APP_ICONS.staffing} />} title="Neutral staff wage" />
     </Card.Content></Card>
     <Card mode="contained" style={styles.featureCard}><Card.Content style={styles.cardContent}>
       <Text style={styles.cardKicker}>HOW IT CHANGES</Text>
@@ -511,21 +506,8 @@ function EconomySection({ economyPhase }: { economyPhase: EconomyPhase }) {
     </Card.Content></Card>
     <Card mode="contained" style={styles.featureCard}><Card.Content style={styles.cardContent}>
       <Text style={styles.cardKicker}>PHASE EFFECTS</Text>
-      {ECONOMY_PHASES.map((phase) => <View key={phase} style={localStyles.economyPhaseRow}><Text style={localStyles.economyPhaseName}>{phase}</Text><Text style={styles.cardDescription}>{`${formatSignedPercent(SALES_ECONOMY_MULTIPLIERS[phase].acquisition - 1, { decimals: 0 })} order frequency · ${formatSignedPercent(SALES_ECONOMY_MULTIPLIERS[phase].bid - 1, { decimals: 0 })} bid premiums · ${formatSignedPercent(ECONOMY_INTEREST_MULTIPLIERS[phase] - 1, { decimals: 0 })} offered rates`}</Text></View>)}
-      <Text style={styles.cardDescription}>Economy phase does not change existing customer orders or loan rates, production output directly, market prices, or lender caps. It does change the neutral staff wage: higher Staff Quality expects higher pay, and the phase shifts that expectation by 70% in a Crash to 130% in a Boom.</Text>
-    </Card.Content></Card>
-  </>;
-}
-
-function LoansSection() {
-  return <>
-    <SectionHeading eyebrow="LOANS" title="Borrowing and credit" subtitle="Lenders price offers from your company strength, their policies, and the current economy." />
-    <Card mode="contained" style={styles.featureCard}><Card.Content style={styles.cardContent}>
-      <Text style={styles.cardKicker}>LOANS AND LENDER LIMITS</Text>
-      <Text style={styles.cardDescription}>A lender must consider your company eligible before it contributes to borrowing. Company stability is one part of credit rating: 35% age score (a square-root curve that reaches 100% at 240 active hours), 40% recent operating consistency (a 60% starter score blends out across 16 fifteen-minute periods), and 25% expense efficiency (100% at a 25% operating margin).</Text>
-      <Text style={styles.cardDescription}>Asset strength combines debt position (35%), asset coverage (30%), cash liquidity (20%), and condition-adjusted facilities as recoverable collateral (15%). A debt-free cash-only company therefore scores 85%; facilities can supply the remaining collateral credit.</Text>
-      <Text style={styles.cardDescription}>Each eligible lender has four caps. Asset cap is what your assets support; rating cap is what your credit supports; market cap is that lender’s exposure to one borrower; and contract cap is that lender product’s own maximum. The lowest is that lender’s policy cap.</Text>
-      <Text style={styles.cardDescription}>Company ceiling is the largest policy cap among eligible lenders. Borrowing available is company ceiling minus outstanding debt. The Loans screen highlights the cap currently holding each lender back.</Text>
+      {ECONOMY_PHASES.map((phase) => <View key={phase} style={localStyles.economyPhaseRow}><Text style={localStyles.economyPhaseName}>{phase}</Text><Text style={styles.cardDescription}>{`${formatSignedPercent(SALES_ECONOMY_MULTIPLIERS[phase].acquisition - 1, { decimals: 0 })} order frequency ? ${formatSignedPercent(SALES_ECONOMY_MULTIPLIERS[phase].bid - 1, { decimals: 0 })} bid premiums`}</Text></View>)}
+      <Text style={styles.cardDescription}>Economy phase does not change existing customer orders, production output, or market prices.</Text>
     </Card.Content></Card>
   </>;
 }
@@ -534,7 +516,7 @@ function PrestigeSection() {
   return <>
     <SectionHeading eyebrow="PRESTIGE" title="Company standing" subtitle="How company standing is recorded and fades over time." />
     <Card mode="contained" style={styles.featureCard}><Card.Content style={styles.cardContent}><Text style={styles.cardKicker}>WHAT IT IS</Text><Text style={styles.cardDescription}>Prestige improves customer discovery, bid quality, relationship baseline, and target order value. It does not change production or ordinary market prices.</Text></Card.Content></Card>
-    <Card mode="contained" style={styles.featureCard}><Card.Content><List.Item description="A permanent, recalculated source based on current company cash." left={(props) => <List.Icon {...props} icon={APP_ICONS.bank} />} title="Company balance" /><List.Item description="A permanent source based on average facility condition. 50% condition is neutral; higher condition grants prestige and lower condition applies a penalty. Facilities currently have equal weight; future asset-value metrics can make larger facilities count more." left={(props) => <List.Icon {...props} icon="factory" />} title="Facility condition" /><List.Item description={`Each fulfilled customer order creates a fading event. Its half-life is ${formatNumber(PRESTIGE_SALES_HALF_LIFE_FOREGROUND_HOURS, { smartDecimals: true })} active hours.`} left={(props) => <List.Icon {...props} icon={APP_ICONS.salesOrders} />} title="Customer orders" /></Card.Content></Card>
+    <Card mode="contained" style={styles.featureCard}><Card.Content><List.Item description="A permanent, recalculated source based on current company cash." left={(props) => <List.Icon {...props} icon={APP_ICONS.bank} />} title="Company balance" /><List.Item description="A permanent, recalculated source based on the book value of company assets, including cash, inventory, facilities, and completed research." left={(props) => <List.Icon {...props} icon={APP_ICONS.bank} />} title="Company assets" /><List.Item description="A permanent source based on average facility condition. 50% condition is neutral; higher condition grants prestige and lower condition applies a penalty. Facilities currently have equal weight; future asset-value metrics can make larger facilities count more." left={(props) => <List.Icon {...props} icon="factory" />} title="Facility condition" /><List.Item description={`Each fulfilled customer order creates a fading event. Its half-life is ${formatNumber(PRESTIGE_SALES_HALF_LIFE_FOREGROUND_HOURS, { smartDecimals: true })} active hours.`} left={(props) => <List.Icon {...props} icon={APP_ICONS.salesOrders} />} title="Customer orders" /></Card.Content></Card>
     <Card mode="contained" style={styles.featureCard}><Card.Content style={styles.cardContent}><Text style={styles.cardKicker}>DECAY</Text><Text style={styles.cardDescription}>Prestige decay uses active game time. Background time does not decay prestige; Fast-forward does.</Text><Text style={styles.cardDescription}>For a fading event: current = original × 0.5^(active hours ÷ half-life). Select an event in the Prestige dialog to see its original value, current value, hourly decay, and projections.</Text></Card.Content></Card>
   </>;
 }
@@ -556,7 +538,6 @@ function AchievementsSection() {
       <Text style={styles.cardKicker}>FACILITIES</Text>
       <Text style={styles.cardDescription}>Industrial Footprint: own 1, 3, 6, 10, then 15 facilities. The first-facility research grant provides 10 production cycles of the selected recipe’s inputs when that research completes.</Text>
       <Text style={styles.cardDescription}>Moderniser: buy 1, 5, 15, 30, then 60 facility upgrades. Integrated Industry: keep one facility for every six total upgrades, from 1 facility / 6 upgrades through 5 / 30.</Text>
-      <Text style={styles.cardDescription}>Operational Excellence unlocks when 1, 3, 6, 10, or 15 facilities simultaneously meet 50%, 75%, 90%, 100%, or 110% efficiency.</Text>
     </Card.Content></Card>
     <Card mode="contained" style={styles.featureCard}><Card.Content style={styles.cardContent}>
       <Text style={styles.cardKicker}>MAINTENANCE</Text>
@@ -601,7 +582,7 @@ function getResourceSummary(resourceType: (typeof RESOURCE_TYPES)[number]): Reac
     case 'gold': return <Text>Rare mined metal used to produce <ResourceMention resourceType="advanced-components" />.</Text>;
     case 'advanced-components': return <Text>High-value electronic components assembled into <ResourceMention resourceType="industrial-machines" />.</Text>;
     case 'industrial-machines': return <Text>Complex equipment assembled from <ResourceMention resourceType="steel" />, <ResourceMention resourceType="electric-circuits" />, and <ResourceMention resourceType="advanced-components" />.</Text>;
-    case 'cake': return <Text>Bakery product made from <ResourceMention resourceType="grain" />, <ResourceMention resourceType="eggs" />, <ResourceMention resourceType="water" />, and <ResourceMention resourceType="electricity" />. Bake Premium Cake adds <ResourceMention resourceType="fruit" /> and <ResourceMention resourceType="milk" />, then produces ordinary Cake with a +Q1 (+100%) quality boost. The normal input, research, facility, production, and staff quality limits are calculated first; this recipe bonus is added afterward.</Text>;
+    case 'cake': return <Text>Bakery product made from <ResourceMention resourceType="grain" />, <ResourceMention resourceType="eggs" />, <ResourceMention resourceType="water" />, and <ResourceMention resourceType="electricity" />. Bake Premium Cake adds <ResourceMention resourceType="fruit" /> and <ResourceMention resourceType="milk" />, then produces ordinary Cake with a +Q1 (+100%) quality boost. The normal input, research, facility, and production quality limits are calculated first; this recipe bonus is added afterward.</Text>;
     case 'meat-pie': return <Text>Baked savoury product made from <ResourceMention resourceType="grain" />, <ResourceMention resourceType="meat" />, <ResourceMention resourceType="water" />, and <ResourceMention resourceType="electricity" />.</Text>;
     default: return 'Tracked in your company inventory.';
   }

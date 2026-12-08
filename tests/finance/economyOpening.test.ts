@@ -9,11 +9,11 @@ describe('opening economy protection', () => {
     vi.spyOn(Math, 'sin').mockReturnValue(0);
     const start = 1_700_000_123_456;
     const finance = new Finance();
-    finance.advanceLoanAndEconomy(start, start);
+    finance.advanceEconomy(start, start);
     expect(finance.getEconomyPhase()).toBe('stable');
-    finance.advanceLoanAndEconomy(start + 29 * 60_000, start);
+    finance.advanceEconomy(start + 29 * 60_000, start);
     expect(finance.getEconomyPhase()).toBe('stable');
-    finance.advanceLoanAndEconomy(start + 30 * 60_000, start);
+    finance.advanceEconomy(start + 30 * 60_000, start);
     expect(finance.getEconomyPhase()).toBe('recession');
   });
 
@@ -21,7 +21,20 @@ describe('opening economy protection', () => {
     // A 0.2 roll moves Stable to Expansion.
     vi.spyOn(Math, 'sin').mockReturnValue(0.2 / 43_758.5453);
     const finance = new Finance();
-    finance.advanceLoanAndEconomy(10 * 60_000, 0);
+    finance.advanceEconomy(10 * 60_000, 0);
     expect(finance.getEconomyPhase()).toBe('expansion');
+  });
+
+  it('preserves the economy cycle and cash ledger when restoring a snapshot', () => {
+    vi.spyOn(Math, 'sin').mockReturnValue(0);
+    const finance = new Finance();
+    finance.applyTransaction({ amount: 25, description: 'Sale', detailLines: [], kind: 'operating', source: 'market-sale', occurredAtGameTimeMs: 1 });
+    finance.advanceEconomy(30 * 60_000);
+
+    const restored = Finance.fromSnapshot(finance.toSnapshot());
+    expect(restored.getBalance()).toBe(finance.getBalance());
+    expect(restored.getTransactions()).toEqual(finance.getTransactions());
+    expect(restored.getEconomyPhase()).toBe('recession');
+    expect(restored.advanceEconomy(30 * 60_000)).toBe(false);
   });
 });

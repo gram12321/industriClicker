@@ -12,8 +12,6 @@ describe('tutorial flow', () => {
       { kind: 'first-facility' },
       { kind: 'first-facility-header' },
       { kind: 'first-facility-footprint' },
-      { kind: 'first-facility-staff-management' },
-      { kind: 'first-facility-staff-training' },
       { kind: 'first-facility-repair' },
       { kind: 'first-facility-efficiency' },
       { kind: 'first-facility-research' },
@@ -30,7 +28,7 @@ describe('tutorial flow', () => {
     );
     expect(getTutorialStagePresentation({ kind: 'inventory' })).toMatchObject({
       flow: 'inventory',
-      progress: { step: 1, total: 1 },
+      progress: { step: 1, total: 2 },
       title: 'Inventory and markets',
     });
     expect(getTutorialStagePresentation({ kind: 'welcome-production' })).toMatchObject({
@@ -45,8 +43,6 @@ describe('tutorial flow', () => {
       { kind: 'first-facility' },
       { kind: 'first-facility-header' },
       { kind: 'first-facility-footprint' },
-      { kind: 'first-facility-staff-management' },
-      { kind: 'first-facility-staff-training' },
       { kind: 'first-facility-repair' },
       { kind: 'first-facility-efficiency' },
       { kind: 'first-facility-research' },
@@ -62,8 +58,6 @@ describe('tutorial flow', () => {
     expect(stages.map((stage) => getNextTutorialStage(stage)?.kind ?? null)).toEqual([
       'first-facility-header',
       'first-facility-footprint',
-      'first-facility-staff-management',
-      'first-facility-staff-training',
       'first-facility-repair',
       'first-facility-efficiency',
       'first-facility-research',
@@ -74,7 +68,7 @@ describe('tutorial flow', () => {
       'first-facility-upgrades',
       'first-facility-inventory-transition',
       'inventory',
-      null,
+      'inventory-resource',
     ]);
     expect(getPreviousTutorialStage({ kind: 'first-facility-research' })).toEqual({ kind: 'first-facility-efficiency' });
     expect(getPreviousTutorialStage({ kind: 'first-facility-recipe-economics' })).toEqual({ kind: 'first-facility-recipe-optional-inputs' });

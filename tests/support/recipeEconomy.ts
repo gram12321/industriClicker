@@ -5,7 +5,6 @@ import { getLocalMarketDepthMultiplier, getLocalRegionalDiffusionMultiplier, get
 import { getResource, RESOURCE_TYPES, ResourceType } from '@/game/resources';
 import { getSalesResourceProfile, SalesOrders } from '@/game/sales';
 import { FACILITIES, FACILITY_PASSIVE_CONDITION_LOSS_PER_MINUTE, FACILITY_PRODUCTION_ORDER, FACILITY_REPAIR_MATERIAL_COST_RATE } from '@/game/facilities/facilityConstants';
-import { calculateFacilityStaffWagePerMinute } from '@/game/facilities/facilityEconomics';
 import type { Facility } from '@/game/facilities/facility';
 import { FacilityCollection } from '@/game/facilities/facilityCollection';
 import { advanceAllFacilityProduction, calculateFacilityEffectiveWork, getFacilityAvailableRecipeInputPlan, getFacilityRecipeInputPlan, getFacilityRecipeOutputs, getFacilityRecipeRequiredWork, getRecipeProductionConditionLoss, type ProductionOutput } from '@/game/facilities/facilityProduction';
@@ -44,7 +43,6 @@ export type RecipeEconomyResult = {
   totalRevenue: number;
   totalInputCost: number;
   totalMaintenanceCost: number;
-  totalStaffWage: number;
   facilityInvestmentCost: number;
   upgradeInvestmentCost: number;
   paybackMinute: number | null;
@@ -60,7 +58,7 @@ export type RecipeEconomyResult = {
   stalledMinutes: number;
 };
 
-/** One or more identical fully staffed facilities running the selected recipe. */
+/** One or more identical facilities running the selected recipe. */
 export type RecipeEconomyChainFacility = {
   recipeName: RecipeName;
   count?: number;
@@ -89,7 +87,6 @@ export type RecipeEconomyChainResult = {
   totalRevenue: number;
   totalInputCost: number;
   totalMaintenanceCost: number;
-  totalStaffWage: number;
   facilityInvestmentCost: number;
   recipeResearchInvestmentCost: number;
   netMarginPerMinute: number;
@@ -247,13 +244,13 @@ function totalCustomerOrderAmount(amounts: Record<ResourceType, number>): number
 }
 
 /**
- * Simulates one fully staffed facility buying recipe inputs and selling its
+ * Simulates one facility buying recipe inputs and selling its
  * output on the local market once per foreground minute while applying normal
  * five-second market diffusion. Initial margin uses
  * a full-cycle initial-market rate, so recipes longer than one minute are not
  * penalized for buying their inputs before their first completed cycle.
  * Maintenance is charged as realised repair spend plus the outstanding repair
- * liability. Every assigned worker's configured wage is charged each minute.
+ * liability.
  */
 export function simulateRecipeEconomy({ recipeName, durationMinutes, speedUpgradeLevel = 0, outputUpgradeLevel = 0, electricityPriceCapMultiplier, completedResearchProjectIds = [], customerOrderSalesShare = 0 }: RecipeEconomyScenario): RecipeEconomyResult {
   const recipe = getRecipe(recipeName);
@@ -271,7 +268,6 @@ export function simulateRecipeEconomy({ recipeName, durationMinutes, speedUpgrad
   let totalRevenue = 0;
   let totalInputCost = 0;
   let repairSpend = 0;
-  let totalStaffWage = 0;
   let totalCondition = 0;
   let repairCount = 0;
   let breakEvenMinute: number | null = null;
@@ -297,7 +293,6 @@ export function simulateRecipeEconomy({ recipeName, durationMinutes, speedUpgrad
   facility.setActiveRecipe(recipeName);
   for (let level = 0; level < Math.max(0, Math.floor(speedUpgradeLevel)); level += 1) facility.upgradeSpeed();
   for (let level = 0; level < Math.max(0, Math.floor(outputUpgradeLevel)); level += 1) facility.upgradeOutput();
-  facility.setAssignedWorkers(facility.getView().requiredWorkers);
   const initialView = facility.getView();
   const initialCyclesPerMinute = calculateFacilityEffectiveWork(initialView, BASE_WORK_PER_MINUTE) / recipe.requiredWork;
   const initialInputPlan = getFacilityRecipeInputPlan(recipe, initialView.sizeMultiplier, initialView.optionalInputSettings[recipe.name]);
@@ -314,8 +309,7 @@ export function simulateRecipeEconomy({ recipeName, durationMinutes, speedUpgrad
   const initialMaintenancePerMinute = (
     FACILITY_PASSIVE_CONDITION_LOSS_PER_MINUTE + initialCyclesPerMinute * getRecipeProductionConditionLoss(recipe)
   ) * initialRepairCost;
-  const staffWagePerMinute = calculateFacilityStaffWagePerMinute(initialView.assignedWorkers, initialView.staffWagePerWorkerPerMinute);
-  const initialNetMarginPerMinute = initialRevenuePerMinute - initialInputCostPerMinute - initialMaintenancePerMinute - staffWagePerMinute;
+  const initialNetMarginPerMinute = initialRevenuePerMinute - initialInputCostPerMinute - initialMaintenancePerMinute;
   let cycleOperatingMargin = 0;
 
   for (let minute = 1; minute <= minutes; minute += 1) {
@@ -390,8 +384,7 @@ export function simulateRecipeEconomy({ recipeName, durationMinutes, speedUpgrad
       + getFacilityRepairCost(definition.constructionMaterialsCost, facility.getView().facilityCondition) * market.getLocalPrice(ResourceType.ConstructionMaterials)
       + getFacilityRepairCost(definition.industrialMachinesCost, facility.getView().facilityCondition) * market.getLocalPrice(ResourceType.IndustrialMachines);
     const minuteMaintenanceCost = repairSpend - repairSpendBefore + outstandingMaintenanceCost - maintenanceBefore;
-    totalStaffWage += calculateFacilityStaffWagePerMinute(view.assignedWorkers, view.staffWagePerWorkerPerMinute);
-    const minuteNetMargin = totalRevenue - revenueBefore + customerOrderSalesTracker.revenue - customerOrderRevenueBefore - (totalInputCost - inputCostBefore) - minuteMaintenanceCost - staffWagePerMinute;
+    const minuteNetMargin = totalRevenue - revenueBefore + customerOrderSalesTracker.revenue - customerOrderRevenueBefore - (totalInputCost - inputCostBefore) - minuteMaintenanceCost;
     cycleOperatingMargin += minuteNetMargin;
     if (completedOutput) {
       if (breakEvenMinute === null && cycleOperatingMargin <= 0) breakEvenMinute = minute;
@@ -410,11 +403,10 @@ export function simulateRecipeEconomy({ recipeName, durationMinutes, speedUpgrad
     recipeName,
     durationMinutes: minutes,
     initialNetMarginPerMinute,
-    netMarginPerMinute: (totalRevenue + customerOrderSalesTracker.revenue - totalInputCost - totalMaintenanceCost - totalStaffWage) / minutes,
+    netMarginPerMinute: (totalRevenue + customerOrderSalesTracker.revenue - totalInputCost - totalMaintenanceCost) / minutes,
     totalRevenue,
     totalInputCost,
     totalMaintenanceCost,
-    totalStaffWage,
     facilityInvestmentCost,
     upgradeInvestmentCost,
     paybackMinute,
@@ -475,7 +467,6 @@ export function simulateRecipeEconomyChain({
       facilities.build(facilityType);
       const facility = facilities.getAllByType(facilityType).at(-1)!;
       facility.setActiveRecipe(chainFacility.recipeName);
-      facility.setAssignedWorkers(facility.getView().requiredWorkers);
       activeFacilities.push(facility);
       facilityInvestmentCost += definition.landCost
         + definition.constructionMaterialsCost * market.getLocalPrice(ResourceType.ConstructionMaterials)
@@ -488,7 +479,6 @@ export function simulateRecipeEconomyChain({
   let totalRevenue = 0;
   let totalInputCost = 0;
   let repairSpend = 0;
-  let totalStaffWage = 0;
   let outstandingMaintenanceCost = 0;
   let fulfilledConstructionMaterialsDemand = 0;
   let fulfilledIndustrialMachinesDemand = 0;
@@ -614,12 +604,7 @@ export function simulateRecipeEconomyChain({
         + getFacilityRepairCost(FACILITIES[facility.facilityType].industrialMachinesCost, facility.getView().facilityCondition) * market.getLocalPrice(ResourceType.IndustrialMachines)
     ), 0);
     const minuteMaintenanceCost = repairSpend - repairSpendBefore + outstandingMaintenanceCost - maintenanceBefore;
-    const minuteStaffWage = activeFacilities.reduce((total, facility) => {
-      const view = facility.getView();
-      return total + calculateFacilityStaffWagePerMinute(view.assignedWorkers, view.staffWagePerWorkerPerMinute);
-    }, 0);
-    totalStaffWage += minuteStaffWage;
-    const minuteNetMargin = totalRevenue - revenueBefore + customerOrderSalesTracker.revenue - customerOrderRevenueBefore - (totalInputCost - inputCostBefore) - minuteMaintenanceCost - minuteStaffWage;
+    const minuteNetMargin = totalRevenue - revenueBefore + customerOrderSalesTracker.revenue - customerOrderRevenueBefore - (totalInputCost - inputCostBefore) - minuteMaintenanceCost;
     if (breakEvenMinute === null && outputs.length > 0 && minuteNetMargin <= 0) breakEvenMinute = minute;
     cumulativeNetProfit += minuteNetMargin;
     if (paybackMinute === null && cumulativeNetProfit >= facilityInvestmentCost + recipeResearchInvestmentCost) paybackMinute = minute;
@@ -635,10 +620,9 @@ export function simulateRecipeEconomyChain({
     totalRevenue,
     totalInputCost,
     totalMaintenanceCost,
-    totalStaffWage,
     facilityInvestmentCost,
     recipeResearchInvestmentCost,
-    netMarginPerMinute: (totalRevenue + customerOrderSalesTracker.revenue - totalInputCost - totalMaintenanceCost - totalStaffWage) / minutes,
+    netMarginPerMinute: (totalRevenue + customerOrderSalesTracker.revenue - totalInputCost - totalMaintenanceCost) / minutes,
     paybackMinute,
     constructionMaterialsDemand: includeConstructionInputsDemand ? constructionMaterialsDemand : 0,
     fulfilledConstructionMaterialsDemand,

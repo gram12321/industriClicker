@@ -666,7 +666,6 @@ export function FirstFacilityTutorialDialog({
   const [collapsed, setCollapsed] = useState(false);
   const { height } = useWindowDimensions();
   if (!facilityType || !tutorial || tutorial.flow !== "facility") return null;
-  const isStaffingStep = step === "staff-management" || step === "staff-training";
   const definition = getFacilityDefinition(facilityType);
   const selectedRecipe =
     (recipeName
@@ -747,8 +746,6 @@ export function FirstFacilityTutorialDialog({
       </>
     ) : step === "header" ||
       step === "efficiency" ||
-      step === "staff-management" ||
-      step === "staff-training" ||
       step === "repair" ||
       step === "footprint" ||
       step === "recipe-card" ||
@@ -978,14 +975,7 @@ export function FirstFacilityTutorialDialog({
         >{`The facility is a ${definition.name}.`}</Text>
         <Text style={styles.dialogDescription}>
           Each facility shows basic information in its header: an icon for the
-          facility type,{" "}
-          <TooltipMaterialIcon
-            color={colors.primary}
-            label="Staffing"
-            name={APP_ICONS.staffing}
-            size={15}
-          />{" "}
-          current and required staff
+          facility type
           {getFacilitySizeOptions(facilityType).length > 1 && (
             <>
               ,{" "}
@@ -1004,7 +994,7 @@ export function FirstFacilityTutorialDialog({
             name={APP_ICONS.efficiency}
             size={15}
           />{" "}
-          efficiency, and the three upgrade levels:{" "}
+          efficiency, and the four upgrade levels:{" "}
           <TooltipMaterialIcon
             color={colors.primary}
             label="Speed upgrade"
@@ -1029,8 +1019,7 @@ export function FirstFacilityTutorialDialog({
             name={APP_ICONS.quality}
             size={15}
           />
-          . Staffing directly affects efficiency. Upgrades influence efficiency
-          indirectly, which we will explore later.
+          . Condition affects efficiency; upgrades change production and durability.
         </Text>
         <Text style={styles.dialogDescription}>
           You can also{" "}
@@ -1047,36 +1036,8 @@ export function FirstFacilityTutorialDialog({
       resourceMessage
     ) : step === "efficiency" ? (
       <Text style={styles.dialogDescription}>
-        Open the{" "}
-          <TooltipMaterialIcon
-            color={colors.primary}
-            label="Staffing management"
-            name={APP_ICONS.staffing}
-            size={15}
-          />{" "}
-        staffing controls to see how your workers affect this facility.
+        Facility condition affects efficiency. Repair restores condition and improves production speed.
       </Text>
-    ) : step === "staff-management" ? (
-      <Text style={styles.dialogDescription}>
-        Use the staff slider to set the number of workers. Understaffing reduces
-        facility efficiency; adding staff can improve it, but raises wear and
-        tear. Try changing the number now and watch the projected efficiency
-        update immediately.
-      </Text>
-    ) : step === "staff-training" ? (
-      <>
-        <Text style={styles.dialogDescription}>
-          Staff Q is the shared knowledge and experience of the assigned staff.
-          It affects staffing efficiency and lets the facility produce
-          higher-quality products. Training and production experience can raise
-          Staff Q over time.
-        </Text>
-        <Text style={styles.dialogDescription}>
-          Expected wage is neutral for the current Staff Q and economy. Paying
-          below or above it creates wage pressure that changes Staff Q over
-          time.
-        </Text>
-      </>
     ) : (
       <>
         <Text style={styles.dialogDescription}>
@@ -1129,7 +1090,6 @@ export function FirstFacilityTutorialDialog({
             pointerEvents="auto"
             style={[
               styles.tutorialFirstFacilityOverlayCard,
-              isStaffingStep && { maxHeight: height * 0.46 },
             ]}
           >
             <TutorialGuideCharacter />
@@ -1142,7 +1102,6 @@ export function FirstFacilityTutorialDialog({
               <ScrollView
                 contentContainerStyle={styles.tutorialDialogContent}
                 nestedScrollEnabled
-                style={isStaffingStep ? { maxHeight: height * 0.22 } : undefined}
               >
                 <Text
                   style={styles.sectionEyebrow}

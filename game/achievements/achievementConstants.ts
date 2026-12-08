@@ -18,7 +18,6 @@ export type AchievementMetric =
   | 'condition-repaired'
   | 'largest-repair'
   | 'repair-value-euros'
-  | 'facility-efficiency-count'
   | 'resource-produced'
   | 'highest-produced-quality'
   | 'total-produced'
@@ -45,7 +44,6 @@ export type AchievementDefinition = {
   metric: AchievementMetric;
   threshold: number;
   resourceType?: ResourceType;
-  facilityEfficiencyThreshold?: number;
   minimumCompletedOrderCount?: number;
   prestigeAmount: number;
   prestigeHalfLifeForegroundHours: number;
@@ -97,9 +95,6 @@ export const ACHIEVEMENT_DEFINITIONS: readonly AchievementDefinition[] = [
   ...createTieredAchievements({ seriesId: 'condition_repaired', category: 'facilities', name: 'Restoration Works', description: 'Restore {threshold}% facility condition.', icon: 'wrench', metric: 'condition-repaired', thresholds: [25, 75, 100, 250, 500] }),
   ...createTieredAchievements({ seriesId: 'largest_repair', category: 'facilities', name: 'Major Overhaul', description: 'Restore {threshold}% condition in one repair.', icon: 'tools', metric: 'largest-repair', thresholds: [25, 50, 75, 100, 150] }),
   ...createTieredAchievements({ seriesId: 'repair_value_euros', category: 'facilities', name: 'Maintenance Budget', description: 'Spend €{threshold} on repairs.', icon: 'cash-wrench', metric: 'repair-value-euros', thresholds: [100, 500, 1_000, 5_000, 10_000] }),
-  ...[
-    { tier: 1, count: 2, efficiency: 0.5 }, { tier: 2, count: 4, efficiency: 0.75 }, { tier: 3, count: 6, efficiency: 0.9 }, { tier: 4, count: 10, efficiency: 1 }, { tier: 5, count: 15, efficiency: 1.1 },
-  ].map(({ tier, count, efficiency }) => ({ id: `facility_efficiency_tier_${tier}`, seriesId: 'facility_efficiency', category: 'facilities' as const, tier, name: `Operational Excellence ${tier}`, description: `Have ${count} facilities at ${Math.round(efficiency * 100)}% efficiency or higher at once.`, icon: 'gauge', metric: 'facility-efficiency-count' as const, threshold: count, facilityEfficiencyThreshold: efficiency, prestigeAmount: ACHIEVEMENT_TIER_PRESTIGE[Math.min(tier - 1, ACHIEVEMENT_TIER_PRESTIGE.length - 1)].amount, prestigeHalfLifeForegroundHours: ACHIEVEMENT_TIER_PRESTIGE[Math.min(tier - 1, ACHIEVEMENT_TIER_PRESTIGE.length - 1)].halfLifeForegroundHours })),
   ...RESOURCE_TYPES.flatMap((resourceType) => createResourceProductionAchievements(resourceType, RESOURCES[resourceType].name, getResourceIcon(resourceType))),
   ...createTieredAchievements({ seriesId: 'total_production', category: 'production', name: 'Production Line', description: 'Complete {threshold} total output.', icon: 'package-variant', metric: 'total-produced', thresholds: [25, 250, 1_000] }),
   ...createTieredAchievements({ seriesId: 'highest_produced_quality', category: 'production', name: 'Quality Standard', description: 'Produce any resource at Q{threshold} or higher.', icon: 'star', metric: 'highest-produced-quality', thresholds: [2, 5, 10, 20, 35, 50, 65, 80, 95, 99] }),

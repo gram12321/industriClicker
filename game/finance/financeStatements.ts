@@ -1,5 +1,3 @@
-import type { AchievementLedger } from '@/game/achievements';
-import { FINANCE_INITIAL_BALANCE } from '@/game/company/companyConstants';
 import type { Facility, FacilityCollection } from '@/game/facilities';
 import { getFacilityDefinition, getFacilityUpgradeInvestmentCost, getFacilityUpgradeResourceInvestmentCost } from '@/game/facilities';
 import type { Inventory } from '@/game/inventory';
@@ -8,17 +6,15 @@ import type { ResearchLedger } from '@/game/research';
 import { getResearchProject } from '@/game/research';
 import { RESOURCE_TYPES, ResourceType } from '@/game/resources';
 import { FINANCE_REPORT_PERIODS, type FinanceReportPeriod } from './financeConstants';
-import { getFinanceTransactionReportTime, type Finance, type FinanceTransaction, type Loan } from './finance';
-import { calculateCreditRating, calculateLoanLimitBreakdown, type CreditRating, type LoanLimitBreakdown } from './loanService';
+import { getFinanceTransactionReportTime, type Finance, type FinanceTransaction } from './finance';
 
 export type IncomeStatement = { income: number; expenses: number; netIncome: number; incomeDetails: FinanceBreakdown[]; expenseDetails: FinanceBreakdown[] };
 export type FinanceBreakdown = { label: string; amount: number };
 export type AssetsStatement = { cash: number; inventory: number; facilities: number; facilityCapitalInvestment: number; facilityWearAndTear: number; facilityMarketValue: number; facilityMarketRevaluation: number; facilityMaintenanceExpense: number; research: number; currentAssets: number; fixedAssets: number; intangibleAssets: number; totalAssets: number };
-export type LiabilitiesEquityStatement = { loans: Loan[]; totalLiabilities: number; contributedCapital: number; retainedEarnings: number; assetRevaluation: number; totalEquity: number };
 export type CashFlowDetail = { id: string; description: string; detailLines: string[]; count: number; resourceType?: ResourceType; totalQuantity?: number; totalAbsoluteAmount?: number; totalQualityQuantity?: number; totalQualityAmount?: number };
 export type CashFlowDetailGroup = { id: string; label: string; amount: number; details: CashFlowDetail[] };
 export type CashFlowRow = { id: string; atGameTimeMs: number; type: string; description: string; detailGroups: CashFlowDetailGroup[]; amount: number; balance: number };
-export type FinanceStatementData = { incomeStatement: IncomeStatement; assets: AssetsStatement; liabilitiesEquity: LiabilitiesEquityStatement; creditRating: CreditRating; loanLimitBreakdown: LoanLimitBreakdown; economyPhase: ReturnType<Finance['getEconomyPhase']>; cashFlowRows: CashFlowRow[] };
+export type FinanceStatementData = { incomeStatement: IncomeStatement; assets: AssetsStatement; economyPhase: ReturnType<Finance['getEconomyPhase']>; cashFlowRows: CashFlowRow[] };
 
 const SOURCE_LABELS: Record<FinanceTransaction['source'], string> = {
   'admin-adjustment': 'Capital adjustments',
@@ -27,23 +23,12 @@ const SOURCE_LABELS: Record<FinanceTransaction['source'], string> = {
   'facility-construction': 'Facility construction',
   'facility-upgrade': 'Facility upgrades',
   'facility-repair': 'Facility repairs',
-  'facility-staff-wage': 'Staff wages',
-  'facility-staffing': 'Staffing changes',
   'facility-production': 'Facility production',
   'research-investment': 'Research investment',
   'research-refund': 'Research refunds',
   'research-grant': 'Research grants',
   'order-sale': 'Customer orders',
-  'loan-proceeds': 'Loan proceeds',
-  'loan-payment': 'Loan costs',
-  'loan-origination-fee': 'Loan costs',
-  'loan-search-fee': 'Lender search fees',
-  'loan-extra-payment-fee': 'Loan costs',
-  'loan-prepayment-penalty': 'Loan costs',
-  'loan-late-fee': 'Loan costs',
   'facility-sale': 'Asset sales',
-  'forced-asset-liquidation': 'Debt collection',
-  'loan-restructure': 'Loan restructuring',
 };
 
 /** Historical-cost and current-market facility values used by finance and facility sales. */
@@ -133,7 +118,7 @@ export function calculateAssets(input: { finance: Finance; inventory: Inventory;
   return { cash, inventory, facilities, facilityCapitalInvestment, facilityWearAndTear, facilityMarketValue, facilityMarketRevaluation, facilityMaintenanceExpense, research, currentAssets: cash + inventory, fixedAssets: facilities, intangibleAssets: research, totalAssets: cash + inventory + facilities + research };
 }
 
-export function buildFinanceStatementData(input: { finance: Finance; inventory: Inventory; market: Market; facilities: FacilityCollection; research: ResearchLedger; achievements: AchievementLedger; currentGameTimeMs: number; companyStartedAtGameTimeMs: number; period: FinanceReportPeriod; cashFlowGroupDurationMs?: number }): FinanceStatementData {
+export function buildFinanceStatementData(input: { finance: Finance; inventory: Inventory; market: Market; facilities: FacilityCollection; research: ResearchLedger; currentGameTimeMs: number; companyStartedAtGameTimeMs: number; period: FinanceReportPeriod; cashFlowGroupDurationMs?: number }): FinanceStatementData {
   const transactions = input.finance.getTransactions();
   const filtered = transactions.filter((transaction) => inPeriod(transaction, input.period, input.currentGameTimeMs));
   const operatingIncome = filtered.filter((transaction) => transaction.kind === 'operating' && transaction.amount > 0);
@@ -141,22 +126,9 @@ export function buildFinanceStatementData(input: { finance: Finance; inventory: 
   const income = operatingIncome.reduce((total, transaction) => total + transaction.amount, 0);
   const expenses = operatingExpenses.reduce((total, transaction) => total + Math.abs(transaction.amount), 0);
   const assets = calculateAssets(input);
-  const loans = input.finance.getLoans().filter((loan) => loan.status !== 'repaid');
-  const totalLiabilities = loans.reduce((total, loan) => total + loan.remainingBalance, 0);
-  const allOperatingNet = transactions.filter((transaction) => transaction.kind === 'operating').reduce((total, transaction) => total + transaction.amount, 0);
-  const retainedEarnings = allOperatingNet;
-  const contributedCapital = FINANCE_INITIAL_BALANCE + transactions.filter((transaction) => transaction.kind === 'equity').reduce((total, transaction) => total + transaction.amount, 0);
-  const totalEquity = assets.totalAssets - totalLiabilities;
-  const assetRevaluation = totalEquity - contributedCapital - retainedEarnings;
-  const performance = input.finance.getLoanPerformance();
-  const creditRating = calculateCreditRating({ cash: assets.cash, totalAssets: assets.totalAssets, fixedAssets: assets.fixedAssets, totalDebt: totalLiabilities, companyAgeMs: Math.max(0, input.currentGameTimeMs - input.companyStartedAtGameTimeMs), transactions, ...performance });
-  const loanLimitBreakdown = calculateLoanLimitBreakdown(input.finance.getLenders(), assets.totalAssets, creditRating.score, input.finance.getLoans());
   return {
     incomeStatement: { income, expenses, netIncome: income - expenses, incomeDetails: toBreakdowns(operatingIncome), expenseDetails: toBreakdowns(operatingExpenses) },
     assets,
-    liabilitiesEquity: { loans, totalLiabilities, contributedCapital, retainedEarnings, assetRevaluation, totalEquity },
-    creditRating,
-    loanLimitBreakdown,
     economyPhase: input.finance.getEconomyPhase(),
     cashFlowRows: buildCashFlowRows(filtered, input.cashFlowGroupDurationMs, input.companyStartedAtGameTimeMs),
   };
@@ -165,7 +137,6 @@ export function buildFinanceStatementData(input: { finance: Finance; inventory: 
 function cashFlowHeading(kind: FinanceTransaction['kind'], amount: number): string {
   const direction = amount >= 0 ? 'income' : 'expenses';
   if (kind === 'operating') return `Operating ${direction}`;
-  if (kind === 'financing') return `Financing ${direction}`;
   if (kind === 'investing') return `Investing ${direction}`;
   return `Equity ${direction}`;
 }
@@ -221,13 +192,10 @@ function buildCashFlowRows(transactions: FinanceTransaction[], groupDurationMs =
     detailGroup.amount += transaction.amount;
     const marketTransaction = parseMarketTransaction(transaction);
     const marketQuality = marketTransaction ? parseMarketQuality(transaction.detailLines) : null;
-    const isStaffWage = transaction.source === 'facility-staff-wage';
-    const detailDescription = isStaffWage ? 'Staff wages' : (marketTransaction?.description ?? transaction.description);
-    const matchingDetail = detailGroup.details.find((candidate) => isStaffWage
-      ? candidate.description === detailDescription
-      : marketTransaction
-        ? candidate.description === marketTransaction.description
-        : candidate.description === transaction.description && candidate.detailLines.join('\n') === transaction.detailLines.join('\n'));
+    const detailDescription = marketTransaction?.description ?? transaction.description;
+    const matchingDetail = detailGroup.details.find((candidate) => marketTransaction
+      ? candidate.description === marketTransaction.description
+      : candidate.description === transaction.description && candidate.detailLines.join('\n') === transaction.detailLines.join('\n'));
     if (matchingDetail) {
       matchingDetail.count += transaction.occurrenceCount;
       if (marketTransaction) {
@@ -244,7 +212,7 @@ function buildCashFlowRows(transactions: FinanceTransaction[], groupDurationMs =
     } else detailGroup.details.push({
       id: `${detailGroup.id}-${detailGroup.details.length}`,
       description: detailDescription,
-      detailLines: isStaffWage ? [] : transaction.detailLines,
+      detailLines: transaction.detailLines,
       count: transaction.occurrenceCount,
       ...(marketTransaction ? {
         resourceType: marketTransaction.resourceType,

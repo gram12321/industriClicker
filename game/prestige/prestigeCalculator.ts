@@ -6,7 +6,6 @@ import { PRESTIGE_CASH_WEIGHT, PRESTIGE_EVENT_MIN_AMOUNT, PRESTIGE_DECAY_PROJECT
 type CompanyCapitalInput = {
   cashBalance: number;
   assetBookValue?: number;
-  liabilities?: number;
 };
 
 export type CurrentPrestigeEvent = PrestigeEvent & {
@@ -39,8 +38,8 @@ export function calculateCompanyBalancePrestige(input: CompanyCapitalInput): num
   return roundPrestige(PRESTIGE_CASH_WEIGHT * Math.log(1 + safeNonNegative(input.cashBalance) / FINANCE_INITIAL_BALANCE));
 }
 
-export function calculateCompanyAssetsPrestige(input: Pick<CompanyCapitalInput, 'assetBookValue' | 'liabilities'>): number {
-  const netWorth = safeNonNegative(input.assetBookValue ?? 0) - safeNonNegative(input.liabilities ?? 0);
+export function calculateCompanyAssetsPrestige(input: Pick<CompanyCapitalInput, 'assetBookValue'>): number {
+  const netWorth = safeNonNegative(input.assetBookValue ?? 0);
   return roundPrestige(Math.log(1 + Math.max(0, netWorth) / FINANCE_INITIAL_BALANCE));
 }
 

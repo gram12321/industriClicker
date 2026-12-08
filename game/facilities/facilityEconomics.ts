@@ -14,7 +14,7 @@ import {
   getFacilityDefinition,
 } from './facilityConstants';
 import { calculateFacilityEffectiveWork, calculateRecipeInputQ, calculateRecipeInputSourceCost, getFacilityAvailableRecipeInputPlan, getFacilityRecipeInputPlan, getFacilityRecipeOutputRequiredWork, hasIndependentOutputProgress, type RecipeInputPlan, getRecipeProductionConditionLoss, getRecipeProductionConditionLossPerMinute } from './facilityProduction';
-import { getConditionDecayMultiplier, getFacilityConditionEfficiency, getOverstaffingConditionDecayMultiplier, type FacilityUpgradeKind } from './facilityUpgrades';
+import { getConditionDecayMultiplier, getFacilityConditionEfficiency, type FacilityUpgradeKind } from './facilityUpgrades';
 
 function clamp(value: number, minimum: number, maximum: number): number {
   return Math.max(minimum, Math.min(maximum, value));
@@ -123,25 +123,21 @@ export function calculateFacilityDecayMaterialCostPerMinute(
     * conditionLossPerMinute;
 }
 
-/** Calculates profit after euro-denominated condition wear and recurring staff wages. */
+/** Calculates profit after euro-denominated condition wear. */
 export function calculateFacilityNetGainPerMinute(
   valuePerMinute: number,
   decayCostPerMinute: number,
-  staffWagePerMinute = 0,
 ): number {
-  return valuePerMinute
-    - Math.max(0, decayCostPerMinute)
-    - Math.max(0, staffWagePerMinute);
+  return valuePerMinute - Math.max(0, decayCostPerMinute);
 }
 
-/** Combines a recipe's current contribution margin with facility decay and staff wages. */
+/** Combines a recipe's current contribution margin with facility decay. */
 export function calculateFacilityProductionEconomics(
   recipe: Recipe,
   market: Market,
   outputMultiplier: number,
   effectiveWorkPerMinute: number,
   decayCostPerMinute: number,
-  staffWagePerMinute: number,
   getInputQuality?: (resourceType: ResourceType) => number,
   getOutputQuality?: (resourceType: ResourceType) => number,
   sizeMultiplier = 1,
@@ -162,7 +158,7 @@ export function calculateFacilityProductionEconomics(
 
   return {
     valuePerMinute,
-    netGainPerMinute: calculateFacilityNetGainPerMinute(valuePerMinute, decayCostPerMinute, staffWagePerMinute),
+    netGainPerMinute: calculateFacilityNetGainPerMinute(valuePerMinute, decayCostPerMinute),
   };
 }
 
@@ -182,7 +178,6 @@ export function calculateCurrentFacilityProductionEconomics(
   getOutputQuality: (resourceType: ResourceType) => number;
   inputQ: number | null;
   netGainPerMinute: number;
-  staffWagePerMinute: number;
   valuePerMinute: number;
 } {
   const definition = getFacilityDefinition(facility.facilityType);
@@ -199,7 +194,7 @@ export function calculateCurrentFacilityProductionEconomics(
     definition.constructionMaterialsCost * facility.sizeMultiplier,
     definition.industrialMachinesCost * facility.sizeMultiplier,
     facility.facilityCondition,
-    facility.conditionDecayMultiplier * facility.overstaffingConditionDecayMultiplier,
+    facility.conditionDecayMultiplier,
     effectiveWorkPerMinute,
     recipe,
     market.getLocalPrice(ResourceType.ConstructionMaterials),
@@ -214,13 +209,11 @@ export function calculateCurrentFacilityProductionEconomics(
       weightedInputQ: inputQ,
       upgradeMaxQ: facility.upgradeMaxQ,
       productionMaxQ: getProductionMaxQ(resourceType),
-      staffMaxQ: facility.staffQuality,
       outputBonusQ: (output.outputBonusQ ?? 0) + (capturedInputEffects?.qualityBoost ?? availableInputPlan.effects.qualityBoost),
       outputQualityMultiplier: output.outputQualityMultiplier,
     }).outputQ;
   };
-  const staffWagePerMinute = calculateFacilityStaffWagePerMinute(facility.assignedWorkers, facility.staffWagePerWorkerPerMinute);
-  const economics = calculateFacilityProductionEconomics(recipe, market, facility.outputMultiplier, effectiveWorkPerMinute, decayCostPerMinute, staffWagePerMinute, (resourceType) => inventory.getQuality(resourceType), getOutputQuality, facility.sizeMultiplier, availableInputPlan);
+  const economics = calculateFacilityProductionEconomics(recipe, market, facility.outputMultiplier, effectiveWorkPerMinute, decayCostPerMinute, (resourceType) => inventory.getQuality(resourceType), getOutputQuality, facility.sizeMultiplier, availableInputPlan);
 
   return {
     ...economics,
@@ -229,7 +222,6 @@ export function calculateCurrentFacilityProductionEconomics(
     effectiveWorkPerMinute,
     getOutputQuality,
     inputQ,
-    staffWagePerMinute,
   };
 }
 
@@ -271,19 +263,13 @@ export function calculateFacilityProductionMaintenanceCost(
   const sizeMultiplier = facility.sizeMultiplier;
   const productionConditionLoss = getRecipeProductionConditionLoss(recipe)
     * calculateAsymmetricalScaler01(clamp(facility.facilityCondition, 0, 1))
-    * getConditionDecayMultiplier(facility.conditionDecayUpgradeLevel)
-    * getOverstaffingConditionDecayMultiplier(facility.assignedWorkers, facility.requiredWorkers);
+    * getConditionDecayMultiplier(facility.conditionDecayUpgradeLevel);
 
   return Math.max(0, productionConditionLoss) * FACILITY_REPAIR_MATERIAL_COST_RATE * (
     definition.landCost * sizeMultiplier
     + definition.constructionMaterialsCost * sizeMultiplier * market.getLocalPrice(ResourceType.ConstructionMaterials)
     + definition.industrialMachinesCost * sizeMultiplier * market.getLocalPrice(ResourceType.IndustrialMachines)
   );
-}
-
-/** Recurring wage expense for the currently assigned facility staff. */
-export function calculateFacilityStaffWagePerMinute(assignedWorkers: number, wagePerWorkerPerMinute: number): number {
-  return Math.max(0, assignedWorkers) * Math.max(0, wagePerWorkerPerMinute);
 }
 
 /** Current market value of one completed recipe cycle's outputs. */
@@ -344,7 +330,7 @@ export function calculateProjectedFacilityConditionEconomics(
     ...facilityView,
     facilityCondition: projectedCondition,
     conditionEfficiency,
-    facilityEfficiency: facilityView.staffingEfficiency * conditionEfficiency,
+    facilityEfficiency: conditionEfficiency,
   };
   const definition = getFacilityDefinition(projectedView.facilityType);
   const effectiveWorkPerMinute = calculateFacilityEffectiveWork(
@@ -364,7 +350,7 @@ export function calculateProjectedFacilityConditionEconomics(
   const decayMaterialCostPerMinute = calculateFacilityDecayMaterialCostPerMinute(
     definition.constructionMaterialsCost * projectedView.sizeMultiplier,
     projectedView.facilityCondition,
-    projectedView.conditionDecayMultiplier * projectedView.overstaffingConditionDecayMultiplier,
+    projectedView.conditionDecayMultiplier,
     effectiveWorkPerMinute,
     recipe,
     projectedView.sizeMultiplier,
@@ -374,7 +360,7 @@ export function calculateProjectedFacilityConditionEconomics(
     definition.constructionMaterialsCost * projectedView.sizeMultiplier,
     definition.industrialMachinesCost * projectedView.sizeMultiplier,
     projectedView.facilityCondition,
-    projectedView.conditionDecayMultiplier * projectedView.overstaffingConditionDecayMultiplier,
+    projectedView.conditionDecayMultiplier,
     effectiveWorkPerMinute,
     recipe,
     market.getLocalPrice(ResourceType.ConstructionMaterials),
@@ -385,9 +371,7 @@ export function calculateProjectedFacilityConditionEconomics(
   return {
     decayMaterialCostPerMinute,
     decayCostPerMinute,
-    netGainPerMinute: valuePerMinute
-      - decayCostPerMinute
-      - calculateFacilityStaffWagePerMinute(projectedView.assignedWorkers, projectedView.staffWagePerWorkerPerMinute),
+    netGainPerMinute: valuePerMinute - decayCostPerMinute,
     valuePerMinute,
   };
 }
@@ -401,7 +385,6 @@ export function calculateProjectedFacilityQualityUpgradeNetGainPerMinute(
   researchMaxQForResource: (resourceType: ResourceType) => number,
   weightedInputQ: number | null,
   productionMaxQForResource: (resourceType: ResourceType) => number = () => Number.POSITIVE_INFINITY,
-  staffMaxQ = Number.POSITIVE_INFINITY,
   inputEffects?: Required<RecipeInputEffects>,
 ): number {
   const view = facility.getView();
@@ -412,8 +395,8 @@ export function calculateProjectedFacilityQualityUpgradeNetGainPerMinute(
 
   return recipe.outputs.reduce((total, output) => {
     const productionMaxQ = productionMaxQForResource(output.resourceType);
-  const currentQuality = calculateOutputQuality({ researchMaxQ: researchMaxQForResource(output.resourceType), weightedInputQ, upgradeMaxQ: currentLimit, productionMaxQ, staffMaxQ, outputBonusQ: (output.outputBonusQ ?? 0) + (inputEffects?.qualityBoost ?? 0), outputQualityMultiplier: output.outputQualityMultiplier }).outputQ;
-  const nextQuality = calculateOutputQuality({ researchMaxQ: researchMaxQForResource(output.resourceType), weightedInputQ, upgradeMaxQ: nextLimit, productionMaxQ, staffMaxQ, outputBonusQ: (output.outputBonusQ ?? 0) + (inputEffects?.qualityBoost ?? 0), outputQualityMultiplier: output.outputQualityMultiplier }).outputQ;
+  const currentQuality = calculateOutputQuality({ researchMaxQ: researchMaxQForResource(output.resourceType), weightedInputQ, upgradeMaxQ: currentLimit, productionMaxQ, outputBonusQ: (output.outputBonusQ ?? 0) + (inputEffects?.qualityBoost ?? 0), outputQualityMultiplier: output.outputQualityMultiplier }).outputQ;
+  const nextQuality = calculateOutputQuality({ researchMaxQ: researchMaxQForResource(output.resourceType), weightedInputQ, upgradeMaxQ: nextLimit, productionMaxQ, outputBonusQ: (output.outputBonusQ ?? 0) + (inputEffects?.qualityBoost ?? 0), outputQualityMultiplier: output.outputQualityMultiplier }).outputQ;
     const unitsPerMinute = output.amount * view.sizeMultiplier * view.outputMultiplier * (inputEffects?.outputMultiplier ?? 1) * effectiveWorkPerMinute / (hasIndependentOutputProgress(recipe) ? getFacilityRecipeOutputRequiredWork(recipe, output, view.sizeMultiplier) : recipe.requiredWork * view.sizeMultiplier);
     return total + unitsPerMinute * (market.getLocalSalePrice(output.resourceType, nextQuality) - market.getLocalSalePrice(output.resourceType, currentQuality));
   }, 0);
@@ -455,7 +438,7 @@ export function calculateProjectedFacilityUpgradeNetGainPerMinute(
     definition.constructionMaterialsCost * projectedView.sizeMultiplier,
     definition.industrialMachinesCost * projectedView.sizeMultiplier,
     projectedView.facilityCondition,
-    projectedView.conditionDecayMultiplier * projectedView.overstaffingConditionDecayMultiplier,
+    projectedView.conditionDecayMultiplier,
     projectedEffectiveWork,
     recipe,
     market.getLocalPrice(ResourceType.ConstructionMaterials),
@@ -466,6 +449,5 @@ export function calculateProjectedFacilityUpgradeNetGainPerMinute(
   return calculateFacilityNetGainPerMinute(
     projectedValuePerMinute,
     projectedDecayCostPerMinute,
-    calculateFacilityStaffWagePerMinute(projectedView.assignedWorkers, projectedView.staffWagePerWorkerPerMinute),
   );
 }

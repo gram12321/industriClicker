@@ -1,0 +1,67 @@
+import { expect, it } from 'vitest';
+import { createStartingGameSnapshot, useGameStore } from '@/game/core/stores';
+import { FACILITIES, FACILITY_SALE_RECOVERY_RATE, FacilityType } from '@/game/facilities';
+import { calculateFacilityAssetValue } from '@/game/finance';
+import { RecipeName } from '@/game/recipes';
+import { getRecipeResearchProjectId } from '@/game/research';
+import { ResourceType } from '@/game/resources';
+
+it('builds, researches, produces, upgrades, repairs and sells a facility without staffing', () => {
+  const state = useGameStore.getState();
+  state.restoreSnapshot(createStartingGameSnapshot(0));
+  state.setAdminBalance(1_000_000);
+  const definition = FACILITIES[FacilityType.Farm];
+  state.setInventoryAmount(ResourceType.ConstructionMaterials, definition.constructionMaterialsCost);
+  state.setInventoryAmount(ResourceType.IndustrialMachines, definition.industrialMachinesCost);
+  expect(state.buildFacility(FacilityType.Farm)).toBe(true);
+  const id = 'farm-1';
+  const projectId = getRecipeResearchProjectId(RecipeName.GrowGrain);
+  expect(state.startResearch(projectId)).toBe(true);
+  const duration = useGameStore.getState().research.getActiveProject()!.durationMs;
+  state.advanceGameTime(duration + 1_000);
+  expect(useGameStore.getState().research.hasCompleted(projectId)).toBe(true);
+  expect(state.setFacilityProductionCycle(id, [RecipeName.GrowGrain])).toBe(true);
+  state.advanceGameTime(60_000);
+  let current = useGameStore.getState();
+  expect(current.inventory.getAmount(ResourceType.Grain)).toBeGreaterThan(0);
+  expect(current.inventory.getQuality(ResourceType.Grain)).toBeGreaterThanOrEqual(1);
+  expect(current.facilities.get(id)!.getView().facilityCondition).toBeLessThan(1);
+  expect(state.upgradeFacility(id, 'machinery')).toBe(false);
+  expect(state.upgradeFacility(id, 'infrastructure')).toBe(true);
+  expect(state.upgradeFacility(id, 'machinery')).toBe(true);
+  expect(state.upgradeFacility(id, 'speed')).toBe(true);
+  expect(useGameStore.getState().facilities.get(id)!.getView().speedUpgradeLevel).toBe(1);
+  expect(state.repairFacility(id)).toBe(true);
+  const repair = useGameStore.getState().facilities.get(id)!.getView().pendingRepair!;
+  expect(repair).not.toBeNull();
+  state.advanceGameTime(repair.completesAtGameTimeMs - useGameStore.getState().lastProcessedAtMs + 1_000);
+  current = useGameStore.getState();
+  expect(current.facilities.get(id)!.getView().pendingRepair).toBeNull();
+  const expectedProceeds = calculateFacilityAssetValue(current.facilities.get(id)!, current.market, current.finance) * FACILITY_SALE_RECOVERY_RATE;
+  const balanceBefore = current.finance.getBalance();
+  expect(state.sellFacility(id)).toBe(true);
+  current = useGameStore.getState();
+  expect(current.facilities.get(id)).toBeNull();
+  expect(current.finance.getBalance() - balanceBefore).toBeCloseTo(expectedProceeds);
+});
+
+
+it('starts a standard company, researches grain and sells its production without external funds', () => {
+  const state = useGameStore.getState();
+  state.restoreSnapshot(createStartingGameSnapshot(Date.now()));
+  state.setStartingConditionId('standard');
+  expect(state.buildFacility(FacilityType.Farm)).toBe(true);
+  const projectId = getRecipeResearchProjectId(RecipeName.GrowGrain);
+  expect(state.startResearch(projectId)).toBe(true);
+  state.advanceGameTime(useGameStore.getState().research.getActiveProject()!.durationMs + 1_000);
+  expect(state.buyMarketResource(ResourceType.Water, 5)).toBe(true);
+  expect(state.buyMarketResource(ResourceType.Electricity, 5)).toBe(true);
+  expect(state.setFacilityProductionCycle('farm-1', [RecipeName.GrowGrain])).toBe(true);
+  state.advanceGameTime(60_000);
+  const beforeSale = useGameStore.getState();
+  const produced = beforeSale.inventory.getAmount(ResourceType.Grain);
+  const balance = beforeSale.finance.getBalance();
+  expect(produced).toBeGreaterThan(0);
+  expect(state.sellMarketResource(ResourceType.Grain, produced)).toBe(true);
+  expect(useGameStore.getState().finance.getBalance()).toBeGreaterThan(balance);
+});

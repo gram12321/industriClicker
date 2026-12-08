@@ -18,8 +18,6 @@ const TUTORIAL_STAGES = [
   { flow: 'facility', kind: 'first-facility', firstFacilityStep: 'overview', previousKind: 'build-facility', title: 'Your first facility' },
   { flow: 'facility', kind: 'first-facility-header', firstFacilityStep: 'header', title: 'Your facility header' },
   { flow: 'facility', kind: 'first-facility-footprint', firstFacilityStep: 'efficiency', title: 'Facility efficiency' },
-  { flow: 'facility', kind: 'first-facility-staff-management', firstFacilityStep: 'staff-management', title: 'Staff management' },
-  { flow: 'facility', kind: 'first-facility-staff-training', firstFacilityStep: 'staff-training', title: 'Staff Quality and wages' },
   { flow: 'facility', kind: 'first-facility-repair', firstFacilityStep: 'repair', title: 'Repair and condition' },
   { flow: 'facility', kind: 'first-facility-efficiency', firstFacilityStep: 'footprint', title: 'Industrial Footprint' },
   { flow: 'facility', kind: 'first-facility-research', firstFacilityStep: 'research', title: 'First Recipe' },

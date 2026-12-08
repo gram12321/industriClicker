@@ -13,7 +13,6 @@ export type AchievementEvaluationContext = {
   repairedCondition: number;
   largestRepair: number;
   repairValueEuros: number;
-  facilityEfficiencies: readonly number[];
   producedByResource: ReturnType<ResourceFlowLedger['getLifetimeFacilityOutputByResource']>;
   totalProduced: number;
   highestProducedQuality: number;
@@ -67,7 +66,6 @@ export function createAchievementEvaluationContext(input: {
     repairedCondition: input.facilityMaintenance.getRepairedCondition(),
     largestRepair: input.facilityMaintenance.getLargestRepair(),
     repairValueEuros: input.facilityMaintenance.getRepairValueEuros(),
-    facilityEfficiencies: facilityList.map((facility) => facility.getView().facilityEfficiency),
     producedByResource: input.resourceFlow.getLifetimeFacilityOutputByResource(),
     totalProduced: input.resourceFlow.getTotalLifetimeFacilityOutput(),
     highestProducedQuality: input.resourceFlow.getHighestFacilityOutputQuality(),
@@ -94,7 +92,6 @@ export function getAchievementCurrentValue(definition: AchievementDefinition, co
     case 'condition-repaired': return context.repairedCondition * 100;
     case 'largest-repair': return context.largestRepair * 100;
     case 'repair-value-euros': return context.repairValueEuros;
-    case 'facility-efficiency-count': return context.facilityEfficiencies.filter((efficiency) => efficiency >= (definition.facilityEfficiencyThreshold ?? Infinity)).length;
     case 'resource-produced': return definition.resourceType ? context.producedByResource[definition.resourceType] : 0;
     case 'total-produced': return context.totalProduced;
     case 'highest-produced-quality': return context.highestProducedQuality;

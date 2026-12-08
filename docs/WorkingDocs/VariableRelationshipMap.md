@@ -382,14 +382,13 @@ flowchart LR
 
 | State | Owner | Changes through | Saved as |
 |---|---|---|---|
-| Population household balance | PopulationLedger | Foreground paid wages and population Local Market settlement | `PopulationSnapshot` |
 | `inventory.entries.*.quantity/.quality/.sourceCostPerUnit` | Inventory | Resource commands and production additions/removals | `InventorySnapshot` |
 | `facility.recipeInputQ/.recipeInputSourceCost/.recipeInputEffects/.recipeOutputProgress` | Facility | Inputs are captured at cycle start; no-input asynchronous outputs retain their own work progress and complete separately | Facility snapshot; production-maintenance allocation is added to output source cost |
 | `facility.optionalInputSettings` | Facility | Recipe-tab checkmarks configure which optional inputs are automatically used and autobought | Facility snapshot |
-| `facility.infrastructureLevel/.machineryLevel` | Facility | Infrastructure raises maximum workers exponentially; machinery grants spendable specialty points | Facility snapshot |
-| Facility upgrade levels, workers, staff wage, Staff Quality progress/trend, pending staffing/training, condition, auto-repair settings | Facility | Upgrade, staffing/wage, hiring/firing/training, repair, and foreground wear | Facility snapshot |
+| `facility.infrastructureLevel/.machineryLevel` | Facility | Infrastructure gates machinery levels; machinery grants spendable specialty points | Facility snapshot |
+| Facility upgrade levels, condition, auto-repair settings | Facility | Upgrade, repair, and foreground wear | Facility snapshot |
 | Resource-flow buckets and lifetime facility output | ResourceFlowLedger | Inventory-affecting commands and completed output | Game snapshot |
-| Finance balance, transactions, loans, lenders, searches, economy phase, staff-wage charges | Finance | Cash commands and foreground finance rules | `FinanceSnapshot` |
+| Finance balance, transactions, economy phase | Finance | Cash commands and foreground economy rules | `FinanceSnapshot` |
 | Numbered facilities, land footprint, recipe order/position/progress, maintenance statistics | FacilityCollection | Construction, cycle setup, upgrades, production, repair | Facility snapshot |
 | Offered/completed orders, customer states, next order number, acquisition balance and protection progress | SalesOrders | Create, fulfil, reject, expire, relationship and acquisition progression | `SalesOrdersSnapshot` |
 | Achievements, prestige events, research/grants | Their ledgers | Post-command evaluation and research commands | Their snapshots |
@@ -398,7 +397,7 @@ flowchart LR
 | Profile, company, session, tutorial metadata | SQLite adapters | Local identity and tutorial commands | Dedicated local tables |
 | Wall-clock observation anchor and UI data | Runtime helpers | App lifecycle and selectors | Not persisted |
 
-Derived values include facility efficiency/output, worker/wage efficiency, production-maintenance allocation, quality ceilings, order cap/rate/selection weights, prestige, market diffusion, market activation progress, research capacity, credit limits, statements, and UI view models.
+Derived values include facility efficiency/output, production-maintenance allocation, quality ceilings, order cap/rate/selection weights, prestige, market diffusion, market activation progress, research capacity, statements, and UI view models.
 
 ## Command Effects
 
@@ -406,10 +405,10 @@ Derived values include facility efficiency/output, worker/wage efficiency, produ
 |---|---|---|
 | Inventory and market trades | Resource, amount, market quote, quality | Inventory, market, Finance, Resource Flow |
 | Construction/material purchase | Facility definition, selected land footprint, prices, supply, balance | Facilities, market, inventory, Finance |
-| Facility commands | Definition, research, inputs, balance, facility state, staff wage, Staff Quality | Facility collection, inventory, Finance, Resource Flow |
-| Finance commands | Loan/search criteria, lender policies, credit report, active loan | Finance, prestige, achievements |
+| Facility commands | Definition, research, inputs, balance, facility state | Facility collection, inventory, Finance, Resource Flow |
+| Finance commands | Balance and transaction details | Finance, prestige, achievements |
 | Research commands | Catalogue, gates, grants, Finance, research ledger | Research, grants, Finance, prestige, achievements |
-| `advanceRealtime` / `advanceGameTime` | Time anchors and all timed state | Time, facilities, staff wages, markets, orders, research, loans, Finance, flow |
+| `advanceRealtime` / `advanceGameTime` | Time anchors and timed state | Time, facilities, markets, orders, research, Finance, flow |
 | Completed production | Recipe, upgrades, input Q/source cost, production-maintenance allocation, lifetime output | Inventory, flow, Finance performance, achievements |
 | Sales commands | Order, inventory, market, current time | Orders, relationships, inventory, global market, Finance, prestige, flow |
 | Achievement evaluation | Post-command domain state | Unlocks and idempotent prestige events |
