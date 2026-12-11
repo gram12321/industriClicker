@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Button, Card, Menu, Text, TextInput } from 'react-native-paper';
 import { getResource, RESOURCE_TYPES, type ResourceType } from '@/game/resources';
 import { styles } from '@/ui/dashboard/helpers/dashboard.styles';
@@ -29,10 +29,10 @@ export function InventoryControlCard({
   };
 
   return (
-    <Card mode="contained" style={styles.featureCard}>
+    <Card mode="contained" style={[styles.featureCard, localStyles.card]}>
       <Card.Content style={styles.cardContent}>
-        <Text style={styles.cardKicker}>INVENTORY</Text>
-        <Text variant="titleLarge">Set inventory amount</Text>
+        <Text style={localStyles.kicker}>INVENTORY / DEVELOPMENT</Text>
+        <Text variant="titleLarge" style={localStyles.title}>Set inventory amount</Text>
         <Text style={styles.cardDescription}>Set the selected resource amount and quantity-weighted quality.</Text>
         <View style={styles.adminSalesOrderControls}>
           <Menu
@@ -86,3 +86,9 @@ export function InventoryControlCard({
     </Card>
   );
 }
+
+const localStyles = StyleSheet.create({
+  card: { backgroundColor: '#FFFCF5', borderColor: '#D8CFC0', borderRadius: 0, borderWidth: 1 },
+  kicker: { color: '#B64D2B', fontSize: 11, fontWeight: '800', letterSpacing: 1 },
+  title: { color: '#172C35', fontWeight: '800' },
+});

@@ -1,0 +1,80 @@
+import { StyleSheet } from 'react-native';
+import { styles as base } from './dashboard.styles';
+
+// Facility-specific presentation, layered over the shared layout and tutorial anchors.
+const ink = '#172C35';
+const rust = '#B64D2B';
+const paper = '#FFFCF5';
+const ground = '#F5F0E5';
+const rule = '#D8CBB7';
+const secondary = '#59645F';
+
+const facility = StyleSheet.create({
+  facilityHeading: { borderBottomColor: ink, borderBottomWidth: 2, gap: 5, marginBottom: 16, paddingBottom: 15 },
+  facilityHeadingTop: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'space-between' },
+  facilityHeadingCount: { color: rust, fontSize: 11, fontWeight: '800', letterSpacing: 1 },
+  facilityHeadingTitle: { color: ink, fontSize: 34, fontWeight: '800', letterSpacing: -1 },
+  facilityHeadingSubtitle: { color: secondary, fontSize: 14, lineHeight: 20 },
+  cardKicker: { ...base.cardKicker, color: rust, marginTop: 6 },
+  cardDescription: { ...base.cardDescription, color: secondary },
+  content: { ...base.content, gap: 14, paddingHorizontal: 16 },
+  facilityListHeader: { ...base.facilityListHeader, gap: 18 },
+  facilityListControls: { ...base.facilityListControls, borderBottomColor: rule, borderBottomWidth: 1, gap: 8, paddingBottom: 14 },
+  facilityListSortHint: { ...base.facilityListSortHint, color: secondary, fontSize: 12 },
+  facilitySummaryCard: { ...base.facilitySummaryCard, backgroundColor: paper, borderColor: rule, borderLeftColor: rust, borderLeftWidth: 4, borderRadius: 3, borderWidth: 1 },
+  featureCard: { ...base.featureCard, backgroundColor: paper, borderColor: rule, borderRadius: 4, borderWidth: 1 },
+  facilityTitle: { ...base.facilityTitle, color: ink, fontSize: 17, fontWeight: '800' },
+  facilityHeader: { ...base.facilityHeader, gap: 9 },
+  facilityMetric: { ...base.facilityMetric, backgroundColor: ground, borderColor: rule, borderRadius: 3, borderWidth: 1, paddingHorizontal: 7, paddingVertical: 5 },
+  facilityMetricText: { ...base.facilityMetricText, color: ink, fontSize: 12 },
+  facilityProductionSection: { ...base.facilityProductionSection, backgroundColor: ground, borderColor: rule, borderRadius: 3, padding: 12 },
+  facilityRecipeSelector: { ...base.facilityRecipeSelector, backgroundColor: ground, borderColor: rule, borderRadius: 3, borderWidth: 1 },
+  facilityRecipeSelectorTitle: { ...base.facilityRecipeSelectorTitle, color: ink, fontSize: 15 },
+  facilityCycleTitle: { ...base.facilityCycleTitle, color: ink },
+  facilityCycleHint: { ...base.facilityCycleHint, color: secondary, fontSize: 12, lineHeight: 18 },
+  facilityCycleRow: { ...base.facilityCycleRow, backgroundColor: paper, borderColor: rule, borderRadius: 3 },
+  facilityCycleRecipe: { ...base.facilityCycleRecipe, color: ink, fontSize: 13 },
+  facilityTabList: { ...base.facilityTabList, backgroundColor: ground, borderColor: rule, borderRadius: 3, borderWidth: 1, marginTop: 14, padding: 3 },
+  facilityTab: { ...base.facilityTab, borderRadius: 2, minHeight: 48 },
+  facilityTabActive: { ...base.facilityTabActive, backgroundColor: ink, borderColor: ink, borderRadius: 2 },
+  facilityTabLabel: { ...base.facilityTabLabel, color: secondary, fontSize: 12 },
+  facilityTabLabelActive: { ...base.facilityTabLabelActive, color: paper },
+  facilityRecipeOption: { ...base.facilityRecipeOption, backgroundColor: paper, borderColor: rule, borderRadius: 3, padding: 12 },
+  facilityRecipeOptionActive: { ...base.facilityRecipeOptionActive, backgroundColor: '#FCEBDD', borderColor: rust },
+  facilityRecipeOptionUnavailable: { ...base.facilityRecipeOptionUnavailable, backgroundColor: '#F8ECE7', borderColor: '#B86C59' },
+  facilityRecipeOptionName: { ...base.facilityRecipeOptionName, color: ink, fontSize: 14 },
+  facilityRecipeOptionDetails: { ...base.facilityRecipeOptionDetails, color: secondary, fontSize: 12, lineHeight: 18 },
+  facilityRecipeOptionValue: { ...base.facilityRecipeOptionValue, color: rust, fontSize: 12 },
+  facilityResourceLabel: { ...base.facilityResourceLabel, color: secondary, fontSize: 11, letterSpacing: 0.6 },
+  facilityResourceValue: { ...base.facilityResourceValue, backgroundColor: '#E9DFCE', borderRadius: 3, color: ink },
+  facilityResourceOutput: { ...base.facilityResourceOutput, backgroundColor: '#F2DBCA', color: ink },
+  facilityResourceQualityLabel: { ...base.facilityResourceQualityLabel, color: secondary, fontSize: 11 },
+  facilityResourceQualityText: { ...base.facilityResourceQualityText, color: secondary, fontSize: 11 },
+  facilityEfficiencySection: { ...base.facilityEfficiencySection, backgroundColor: ground, borderColor: rule, borderRadius: 3, gap: 10, padding: 12 },
+  facilityEfficiencyCard: { ...base.facilityEfficiencyCard, backgroundColor: paper, borderColor: rule, borderRadius: 3, gap: 5, padding: 12 },
+  facilityEfficiencyLabel: { ...base.facilityEfficiencyLabel, color: secondary, fontSize: 13 },
+  facilityEfficiencyValue: { ...base.facilityEfficiencyValue, color: ink, fontSize: 13 },
+  facilityUpgradesSection: { ...base.facilityUpgradesSection, backgroundColor: ground, borderColor: rule, borderRadius: 3, padding: 12 },
+  facilityUpgradeCard: { ...base.facilityUpgradeCard, backgroundColor: paper, borderColor: rule, borderRadius: 3, gap: 5, padding: 12 },
+  facilityUpgradeLabel: { ...base.facilityUpgradeLabel, color: ink, fontSize: 13 },
+  facilityUpgradeLevel: { ...base.facilityUpgradeLevel, color: rust, fontSize: 13 },
+  facilityUpgradeEffect: { ...base.facilityUpgradeEffect, color: rust, fontSize: 12 },
+  facilityUpgradeCost: { ...base.facilityUpgradeCost, color: secondary, fontSize: 12, lineHeight: 18 },
+  facilityUpgradeSummary: { ...base.facilityUpgradeSummary, flexWrap: 'wrap' },
+  facilityFinanceSection: { ...base.facilityFinanceSection, borderTopColor: rule, borderTopWidth: 1, paddingTop: 10 },
+  facilityFinanceSectionTitle: { ...base.facilityFinanceSectionTitle, color: ink, fontSize: 14 },
+  facilityRepairCost: { ...base.facilityRepairCost, color: secondary, fontSize: 12, lineHeight: 18 },
+  facilityDialog: { backgroundColor: paper, borderColor: rule, borderRadius: 4, borderWidth: 1 },
+  facilityDialogTitle: { color: ink, fontWeight: '800' },
+  facilityDialogDescription: { ...base.facilityDialogDescription, color: secondary, lineHeight: 20 },
+  facilityDialogCard: { ...base.facilityDialogCard, backgroundColor: ground, borderColor: rule, borderRadius: 3, borderWidth: 1 },
+  dialogSummaryCard: { ...base.dialogSummaryCard, backgroundColor: ground, borderColor: rule, borderRadius: 3, borderWidth: 1 },
+  dialogSectionHeading: { ...base.dialogSectionHeading, color: ink, fontWeight: '700' },
+  constructionYardCard: { ...base.constructionYardCard, backgroundColor: ground, borderColor: rule, borderLeftColor: rust, borderLeftWidth: 3, borderRadius: 3, borderWidth: 1 },
+  constructionYardRecipeLabel: { ...base.constructionYardRecipeLabel, color: ink, fontSize: 14 },
+  productionProgressBar: { ...base.productionProgressBar, borderRadius: 1, height: 6 },
+  productionValue: { ...base.productionValue, color: rust, fontSize: 13 },
+  productionTimeLeft: { ...base.productionTimeLeft, color: secondary, fontSize: 12 },
+});
+
+export const styles = { ...base, ...facility };

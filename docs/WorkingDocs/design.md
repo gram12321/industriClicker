@@ -21,7 +21,15 @@ Industri Clicker is a single-player, local-first industrial clicker for native A
 - **Opening protection:** customer acquisition limits unlucky waits and guarantees early opportunities; the opening economy cannot fall below Stable for the first 30 foreground minutes.
 - **Finance and progression:** Finance reports company and facility economics, including output source cost, maintenance, and capital; research, achievements, prestige, and grants are progression systems, not hidden UI rules.
 - **Onboarding:** the standard-start tutorial covers company orientation, first facility construction, recipe research, production, automation, economics, upgrades, and Inventory flow. It is replayable/dismissible and does not cover every later system.
-- **Mobile UX:** use touch-sized controls, safe areas, accessible labels, readable contrast, non-color-only status, and explicit foreground/background behavior. Facilities use a compact sortable overview; opening one mounts its single detailed workspace rather than expanding every facility at once.
+- **Mobile UX:** use touch-sized controls, safe areas, accessible labels, readable contrast, non-color-only status, and explicit foreground/background behavior. Open focused workspaces for detailed tasks rather than expanding every facility or resource at once.
+
+## Interface Direction
+
+The interface is organized around tasks and focused workspaces. An operating briefing at **HQ** summarizes the company and links directly to the work that needs attention. The main destinations after onboarding are **HQ**, **Production**, **Trade**, and **More**. Production groups Facilities and Research; Trade groups Inventory, Orders, and Finance. More is the directory for the player profile and companies, settings, IndustriPedia, achievements, the leaderboard placeholder, and development-only administration. Company-wide balance, prestige, economy, time, fast-forward, and active timers remain available from the shell.
+
+Facilities begin at a sortable dispatch board. Selecting a facility opens its command view and focused workspaces for production, condition and repair, upgrades, and facility finance. Inventory begins with a searchable, grouped resource directory; each resource opens a workspace with trade, market, flow, and automation sections. Sales uses an inbox with separate order decisions, acquisition analysis, and quick research. Research leads from a portfolio to its active queue, fields, and individual projects. Finance presents an overview and separate income statement, asset register, and cash-flow ledger. IndustriPedia opens at a searchable reference index; customer and customer-type links in orders lead directly to the relevant reference section.
+
+The tutorial continues to expose its relevant direct destinations as the player progresses and is replayable or dismissible. The interface should keep costs, calculations, status, and explanations accessible in their corresponding workspaces and dialogs. Its visual language uses warm paper, navy, and rust accents within code-defined native components; the interface does not change game rules.
 
 ## Deferred Scope
 

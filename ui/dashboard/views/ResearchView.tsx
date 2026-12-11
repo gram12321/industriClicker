@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { BackHandler, Pressable, StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Button, ProgressBar, Text } from 'react-native-paper';
 import type { Finance } from '@/game/finance';
@@ -14,7 +14,6 @@ import type { ResearchAvailability } from '@/game/core/stores';
 import { colors } from '@/theme';
 import { APP_ICONS, RECIPE_ICONS, RESOURCE_ICONS } from '@/icons';
 import { formatCurrency as formatCurrencyWithSymbol, formatDuration, formatElapsedTime, getColorClass } from '@/utils';
-import { SectionHeading } from '@/ui/dashboard/components/DashboardPrimitives';
 import { TooltipMaterialIcon, TooltipTextIcon } from '@/ui/dashboard/components/Tooltip';
 import { styles as dashboardStyles } from '@/ui/dashboard/helpers/dashboard.styles';
 
@@ -47,6 +46,13 @@ const RESEARCH_GROUPS: readonly ResearchGroup[] = [
 ];
 
 type ResearchSeries = { completedCount: number; project: ResearchProjectDefinition; projects: readonly ResearchProjectDefinition[]; unlimited: boolean };
+type ResearchScreen = 'portfolio' | 'queue' | 'field' | 'project';
+
+function getSeriesKey(project: ResearchProjectDefinition): string {
+  if (project.effect.kind === 'recipe-unlock' || project.effect.kind === 'recipe-work-speed-bonus') return `recipe:${project.effect.recipeName}`;
+  if (project.effect.kind === 'resource-production-quality') return `quality:${project.effect.resourceType}`;
+  return `chain:${project.chainId}`;
+}
 
 const formatCurrency = (value: number) => formatCurrencyWithSymbol(value).replace(/\s*€/u, '');
 
@@ -128,6 +134,7 @@ export function ResearchView({
   onStart,
   market,
   research,
+  onWorkspaceChange,
 }: {
   facilities: FacilityCollection;
   finance: Finance;
@@ -136,10 +143,22 @@ export function ResearchView({
   onStart: (projectId: ResearchProjectId) => boolean;
   market: Market;
   research: ResearchLedger;
+  onWorkspaceChange?: () => void;
 }) {
   const [selectedGroup, setSelectedGroup] = useState<ResearchGroupId | 'all'>('all');
   const [showOnlyConstructedRecipes, setShowOnlyConstructedRecipes] = useState(true);
-  const [expandedProjectIds, setExpandedProjectIds] = useState<Record<string, boolean>>({});
+  const [screen, setScreen] = useState<ResearchScreen>('portfolio');
+  const [selectedSeriesKey, setSelectedSeriesKey] = useState<string | null>(null);
+  const navigate = (next: ResearchScreen) => { setScreen(next); onWorkspaceChange?.(); };
+  useEffect(() => {
+    if (screen === 'portfolio') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      setScreen(screen === 'project' ? 'field' : 'portfolio');
+      onWorkspaceChange?.();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [screen, onWorkspaceChange]);
   const activeProjects = research.getActiveProjects().flatMap((active) => {
     const project = getResearchProject(active.projectId);
     return project ? [{ active, project }] : [];
@@ -152,11 +171,16 @@ export function ResearchView({
   const completion = RESEARCH_PROJECTS.length === 0 ? 0 : finiteCompletedCount / RESEARCH_PROJECTS.length;
   const visibleGroups = selectedGroup === 'all' ? RESEARCH_GROUPS : RESEARCH_GROUPS.filter((group) => group.id === selectedGroup);
   const visibleSeriesCount = RESEARCH_GROUPS.reduce((count, group) => count + getResearchSeries(getProjectsForGroup(group, completedIds, facilities, showOnlyConstructedRecipes), completedIds).length, 0);
+  const selectedSeries = selectedSeriesKey === null ? null : visibleGroups.flatMap((group) => getResearchSeries(getProjectsForGroup(group, completedIds, facilities, showOnlyConstructedRecipes), completedIds)).find((series) => getSeriesKey(series.project) === selectedSeriesKey) ?? null;
 
   return (
     <View style={localStyles.layout}>
+      {screen !== 'portfolio' && <Button accessibilityLabel={screen === 'project' ? 'Back to research field' : 'Back to research portfolio'} icon="arrow-left" onPress={() => navigate(screen === 'project' ? 'field' : 'portfolio')} style={localStyles.backButton}>{screen === 'project' ? 'Research field' : 'Research portfolio'}</Button>}
+      {screen === 'portfolio' && <>
       <View style={localStyles.pageHeading}>
-        <SectionHeading eyebrow="RESEARCH" title="Company research" subtitle="Research advances while you play. Complete Research Capacity projects to run more projects simultaneously." />
+        <Text style={localStyles.pageEyebrow}>DEVELOPMENT OFFICE  /  05</Text>
+        <Text style={localStyles.pageTitle}>Company research</Text>
+        <Text style={localStyles.pageIntro}>Research advances while you play. Complete Research Capacity projects to run more projects simultaneously.</Text>
       </View>
       <View style={localStyles.researchCard}>
         <View style={localStyles.overviewHeader}>
@@ -171,8 +195,13 @@ export function ResearchView({
         </View>
         <ProgressBar accessible accessibilityLabel={`${finiteCompletedCount} of ${RESEARCH_PROJECTS.length} finite research projects completed`} color={getColorClass(completion)} progress={completion} style={localStyles.overviewProgress} />
       </View>
-      {activeProjects.map(({ active, project }) => (
-        <View key={project.id} style={localStyles.researchCard}>
+      <Pressable accessibilityLabel={`Open active research queue, ${activeProjects.length} projects and ${localMarketNetworkActivations.length} market activations`} accessibilityRole="button" onPress={() => navigate('queue')} style={localStyles.queueLink}>
+        <View style={localStyles.queueLinkCopy}><Text style={localStyles.queueEyebrow}>LIVE WORK</Text><Text style={localStyles.queueTitle}>Active queue</Text><Text style={localStyles.queueSubtitle}>{`${activeProjects.length} research projects · ${localMarketNetworkActivations.length} market activations`}</Text></View><MaterialCommunityIcons color={colors.primary} name="arrow-right" size={24} />
+      </Pressable>
+      </>}
+      {screen === 'queue' && <><View style={localStyles.pageHeading}><Text style={localStyles.pageEyebrow}>RESEARCH / LIVE WORK</Text><Text accessibilityRole="header" style={localStyles.pageTitle}>Active queue</Text><Text style={localStyles.pageIntro}>Review progress and cancel research for a full refund.</Text></View>{activeProjects.length === 0 && localMarketNetworkActivations.length === 0 && <Text style={localStyles.empty}>No research projects or market activations are running.</Text>}</>}
+      {screen === 'queue' && activeProjects.map(({ active, project }) => (
+        <View key={project.id} style={[localStyles.researchCard, localStyles.queueItem]}>
           <View style={localStyles.cardBody}>
             <Text style={dashboardStyles.cardKicker}>ACTIVE PROJECT</Text>
             <View style={localStyles.projectNameRow}><ProjectIcon project={project} /><Text style={localStyles.activeTitle} variant="titleLarge">{project.name}</Text></View>
@@ -186,13 +215,13 @@ export function ResearchView({
           </View>
         </View>
       ))}
-      {localMarketNetworkActivations.map((activation) => {
+      {screen === 'queue' && localMarketNetworkActivations.map((activation) => {
         const project = getResearchProject(activation.projectId);
         const progress = Math.min(1, activation.appliedDepthIncrease / activation.totalDepthIncrease);
         const durationMs = activation.totalDepthIncrease / LOCAL_MARKET_NETWORK_EXPANSION_PER_MINUTE * 60_000;
         const elapsedMs = activation.appliedDepthIncrease / LOCAL_MARKET_NETWORK_EXPANSION_PER_MINUTE * 60_000;
         const title = `${project?.name ?? 'Local Market Network'} activation`;
-        return <View key={activation.projectId} style={localStyles.researchCard}>
+        return <View key={activation.projectId} style={[localStyles.researchCard, localStyles.queueItem]}>
           <View style={localStyles.cardBody}>
             <Text style={dashboardStyles.cardKicker}>MARKET ACTIVATION</Text>
             <View style={localStyles.projectNameRow}><TooltipMaterialIcon color={colors.primary} label="Local market" name="storefront-outline" size={20} /><Text style={localStyles.activeTitle} variant="titleLarge">{title}</Text></View>
@@ -202,14 +231,16 @@ export function ResearchView({
           </View>
         </View>;
       })}
-      <View style={[localStyles.researchCard, localStyles.filters]}>
-        <Button compact icon="view-grid-outline" mode={selectedGroup === 'all' ? 'contained' : 'outlined'} onPress={() => setSelectedGroup('all')}>{`All (${visibleSeriesCount})`}</Button>
+      {screen === 'portfolio' && <View style={localStyles.portfolioFields}>
+        <Text style={localStyles.filterLabel}>RESEARCH FIELDS</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Browse all research, ${visibleSeriesCount} series`} onPress={() => { setSelectedGroup('all'); navigate('field'); }} style={localStyles.fieldLink}><MaterialCommunityIcons color={colors.primary} name="view-grid-outline" size={22} /><View style={localStyles.fieldCopy}><Text style={localStyles.fieldName}>All research</Text><Text style={localStyles.fieldDescription}>{visibleSeriesCount} series across every field</Text></View><MaterialCommunityIcons color={colors.muted} name="chevron-right" size={22} /></Pressable>
         {RESEARCH_GROUPS.map((group) => {
           const seriesCount = getResearchSeries(getProjectsForGroup(group, completedIds, facilities, showOnlyConstructedRecipes), completedIds).length;
-          return <Button compact icon={group.icon} key={group.id} mode={selectedGroup === group.id ? 'contained' : 'outlined'} onPress={() => setSelectedGroup(group.id)}>{`${group.title} (${seriesCount})`}</Button>;
+          return <Pressable accessibilityRole="button" accessibilityLabel={`Browse ${group.title}, ${seriesCount} series`} key={group.id} onPress={() => { setSelectedGroup(group.id); navigate('field'); }} style={localStyles.fieldLink}><MaterialCommunityIcons color={colors.primary} name={group.icon as never} size={22} /><View style={localStyles.fieldCopy}><Text style={localStyles.fieldName}>{group.title}</Text><Text style={localStyles.fieldDescription}>{`${seriesCount} series · ${group.subtitle}`}</Text></View><MaterialCommunityIcons color={colors.muted} name="chevron-right" size={22} /></Pressable>;
         })}
-      </View>
-      {visibleGroups.map((group) => {
+      </View>}
+      {screen === 'field' && <View style={localStyles.fieldHeading}><Text style={localStyles.pageEyebrow}>RESEARCH / BROWSE</Text><Text accessibilityRole="header" style={localStyles.pageTitle}>{selectedGroup === 'all' ? 'All research' : RESEARCH_GROUPS.find((group) => group.id === selectedGroup)?.title}</Text><Text style={localStyles.pageIntro}>Choose a series to inspect its next project and requirements.</Text></View>}
+      {screen === 'field' && visibleGroups.map((group) => {
         const chainProjects = getProjectsForGroup(group, completedIds, facilities, showOnlyConstructedRecipes);
         const displayedSeries = getResearchSeries(chainProjects, completedIds)
           .sort((left, right) => Number(activeProjectIds.has(right.project.id)) - Number(activeProjectIds.has(left.project.id))
@@ -218,40 +249,32 @@ export function ResearchView({
         return (
           <View key={group.id} style={localStyles.chain}>
             <View style={localStyles.chainHeading}>
-              <SectionHeading eyebrow={group.eyebrow} title={group.title} subtitle={group.subtitle} />
+              <Text style={localStyles.groupEyebrow}>{group.eyebrow}</Text>
+              <Text style={localStyles.groupTitle}>{group.title}</Text>
+              <Text style={localStyles.groupIntro}>{group.subtitle}</Text>
             </View>
-            {(group.id === 'recipe-unlocks' || group.id === 'resource-quality') && <Button compact mode={showOnlyConstructedRecipes ? 'contained' : 'outlined'} onPress={() => setShowOnlyConstructedRecipes((current) => !current)}>{showOnlyConstructedRecipes ? 'Constructed facilities only' : group.id === 'resource-quality' ? 'All resources' : 'All facility recipes'}</Button>}
-            {displayedSeries.map((series) => (
-              <View key={series.project.id} style={localStyles.projectCardWrap}>
-                <ResearchProjectCard
-                  activeProjectIds={activeProjectIds}
-                  availability={getAvailability(series.project.id)}
-                  completed={completedIds.includes(series.project.id)}
-                  expanded={expandedProjectIds[series.project.id] ?? getAvailability(series.project.id).startable}
-                  onStart={onStart}
-                  onToggleExpanded={() => setExpandedProjectIds((current) => ({ ...current, [series.project.id]: !(current[series.project.id] ?? getAvailability(series.project.id).startable) }))}
-                  project={series.project}
-                  seriesCompletedCount={series.completedCount}
-                  seriesProjectCount={series.projects.length}
-                  seriesUnlimited={series.unlimited}
-                />
-              </View>
-            ))}
+            {(group.id === 'recipe-unlocks' || group.id === 'resource-quality') && <Button compact mode={showOnlyConstructedRecipes ? 'contained' : 'outlined'} onPress={() => setShowOnlyConstructedRecipes((current) => !current)} style={localStyles.scopeButton}>{showOnlyConstructedRecipes ? 'Constructed facilities only' : group.id === 'resource-quality' ? 'All resources' : 'All facility recipes'}</Button>}
+            {displayedSeries.map((series) => {
+              const availability = getAvailability(series.project.id);
+              const status = completedIds.includes(series.project.id) ? 'Completed' : activeProjectIds.has(series.project.id) ? 'In progress' : availability.startable ? 'Ready to start' : 'Locked';
+              return <View key={getSeriesKey(series.project)} style={localStyles.seriesRow}><ProjectIcon project={series.project} /><Pressable accessibilityRole="button" accessibilityLabel={`Open ${series.project.name}, ${status}`} onPress={() => { setSelectedSeriesKey(getSeriesKey(series.project)); navigate('project'); }} style={localStyles.seriesOpen}><View style={localStyles.seriesCopy}><Text style={localStyles.seriesName}>{series.project.name}</Text><Text style={localStyles.seriesMeta}>{`${status} · ${series.unlimited ? `Level ${series.completedCount}` : `${series.completedCount}/${series.projects.length}`} · ${availability.usesFreeGrant ? 'Free tutorial grant' : formatCurrencyWithSymbol(availability.cost)} · ${formatElapsedTime(availability.durationMs)}`}</Text></View><MaterialCommunityIcons color={colors.muted} name="chevron-right" size={20} /></Pressable></View>;
+            })}
+            {displayedSeries.length === 0 && <Text style={localStyles.empty}>No series match the current facility filter.</Text>}
           </View>
         );
       })}
-      <View style={[localStyles.iconValueRow, localStyles.balanceHint]}><Text>Available balance:</Text><CurrencyValue value={finance.getBalance()} /></View>
+      {screen === 'project' && selectedSeries && <><Text style={localStyles.pageEyebrow}>RESEARCH / PROJECT</Text><ResearchProjectCard activeProjectIds={activeProjectIds} availability={getAvailability(selectedSeries.project.id)} completed={completedIds.includes(selectedSeries.project.id)} onStart={onStart} project={selectedSeries.project} seriesCompletedCount={selectedSeries.completedCount} seriesProjectCount={selectedSeries.projects.length} seriesUnlimited={selectedSeries.unlimited} />{activeProjectIds.has(selectedSeries.project.id) && <Button icon="clock-outline" onPress={() => navigate('queue')}>Open active queue</Button>}</>}
+      {screen === 'project' && !selectedSeries && <Text style={localStyles.empty}>This series is not available under the current facility filter. Return to the field to change the filter.</Text>}
+      {(screen === 'portfolio' || screen === 'project') && <View style={[localStyles.iconValueRow, localStyles.balanceHint]}><Text>Available balance:</Text><CurrencyValue value={finance.getBalance()} /></View>}
     </View>
   );
 }
 
-function ResearchProjectCard({ activeProjectIds, availability, completed, expanded, onStart, onToggleExpanded, project, seriesCompletedCount, seriesProjectCount, seriesUnlimited }: {
+function ResearchProjectCard({ activeProjectIds, availability, completed, onStart, project, seriesCompletedCount, seriesProjectCount, seriesUnlimited }: {
   activeProjectIds: ReadonlySet<ResearchProjectId>;
   availability: ResearchAvailability;
   completed: boolean;
-  expanded: boolean;
   onStart: (projectId: ResearchProjectId) => boolean;
-  onToggleExpanded: () => void;
   project: ResearchProjectDefinition;
   seriesCompletedCount: number;
   seriesProjectCount: number;
@@ -268,7 +291,7 @@ function ResearchProjectCard({ activeProjectIds, availability, completed, expand
         <View style={localStyles.seriesProgressHeader}><Text style={dashboardStyles.cardKicker}>RESEARCH CHAIN</Text><Text style={dashboardStyles.cardKicker}>{seriesUnlimited ? `Level ${seriesCompletedCount}` : `${seriesCompletedCount} / ${seriesProjectCount}`}</Text></View>
         {seriesUnlimited ? <Text style={dashboardStyles.cardDescription}>No final level. Each completed level unlocks the next.</Text> : <View style={localStyles.seriesProgressTrack}><ProgressBar accessible accessibilityLabel={`${seriesCompletedCount} of ${seriesProjectCount} research projects completed in this chain`} color={getColorClass(seriesProjectCount === 0 ? 0 : seriesCompletedCount / seriesProjectCount)} progress={seriesProjectCount === 0 ? 0 : seriesCompletedCount / seriesProjectCount} style={localStyles.seriesProgress} /></View>}
         {recipeTimeComparison && <View style={localStyles.recipeTimeComparison}><MaterialCommunityIcons color={colors.muted} name={APP_ICONS.elapsedTime} size={15} /><Text style={dashboardStyles.cardDescription}>Recipe time: {recipeTimeComparison.before} → {recipeTimeComparison.after}</Text></View>}
-        {!expanded ? <Button compact onPress={onToggleExpanded}>Show details</Button> : <><Text style={[dashboardStyles.cardDescription, localStyles.reward]}>{`Completion reward: ${describeResearchEffect(project.effect)}`}</Text><Text style={[dashboardStyles.cardKicker, localStyles.requirementsHeading]}>REQUIREMENTS</Text>{requirementRows}{!completed && !isActive && !availability.startable && availability.unmetReasons.map((reason) => <Text accessibilityLabel={`Locked condition: ${reason}`} key={reason} style={localStyles.unmetRequirement}>{reason}</Text>)}{completed && <Text style={localStyles.completedStatus}>Reward applied permanently.</Text>}{!completed && !isActive && <Button accessibilityLabel={`Start ${project.name}`} disabled={!availability.startable} mode="contained" onPress={() => onStart(project.id)} style={localStyles.startButton}>Start research</Button>}<Button compact onPress={onToggleExpanded}>Hide details</Button></>}
+        <Text style={[dashboardStyles.cardDescription, localStyles.reward]}>{`Completion reward: ${describeResearchEffect(project.effect)}`}</Text><Text style={[dashboardStyles.cardKicker, localStyles.requirementsHeading]}>REQUIREMENTS</Text>{requirementRows}{!completed && !isActive && !availability.startable && availability.unmetReasons.map((reason) => <Text accessibilityLabel={`Locked condition: ${reason}`} key={reason} style={localStyles.unmetRequirement}>{reason}</Text>)}{completed && <Text style={localStyles.completedStatus}>Reward applied permanently.</Text>}{!completed && !isActive && <Button accessibilityLabel={`Start ${project.name}`} disabled={!availability.startable} mode="contained" onPress={() => onStart(project.id)} style={localStyles.startButton}>Start research</Button>}
       </View>
     </View>
   );
@@ -284,23 +307,50 @@ function getRequirementDescription(requirement: GateRequirement): string {
 }
 
 const localStyles = StyleSheet.create({
-  activeTitle: { marginTop: 4 },
+  backButton: { alignSelf: 'flex-start', marginBottom: 8, marginLeft: -8 },
+  empty: { color: '#59666A', fontSize: 14, lineHeight: 21, paddingVertical: 16 },
+  fieldCopy: { flex: 1, gap: 3 },
+  fieldDescription: { color: '#59666A', fontSize: 12, lineHeight: 18 },
+  fieldHeading: { borderBottomColor: '#172C35', borderBottomWidth: 2, gap: 5, paddingBottom: 16 },
+  fieldLink: { alignItems: 'center', borderBottomColor: '#D5CABB', borderBottomWidth: 1, flexDirection: 'row', gap: 12, minHeight: 74, paddingVertical: 12 },
+  fieldName: { color: '#172C35', fontSize: 17, fontWeight: '800' },
+  portfolioFields: { borderTopColor: '#172C35', borderTopWidth: 2, marginTop: 24, paddingTop: 14 },
+  queueEyebrow: { color: '#A44428', fontSize: 10, fontWeight: '800', letterSpacing: 1.1 },
+  queueItem: { marginBottom: 12 },
+  queueLink: { alignItems: 'center', backgroundColor: '#FFFCF5', borderColor: '#D5CABB', borderWidth: 1, flexDirection: 'row', gap: 12, marginTop: 14, minHeight: 88, padding: 16 },
+  queueLinkCopy: { flex: 1, gap: 3 },
+  queueSubtitle: { color: '#59666A', fontSize: 12 },
+  queueTitle: { color: '#172C35', fontSize: 19, fontWeight: '800' },
+  seriesCopy: { flex: 1, gap: 4 },
+  seriesMeta: { color: '#59666A', fontSize: 12, lineHeight: 18 },
+  seriesName: { color: '#172C35', fontSize: 15, fontWeight: '800' },
+  seriesOpen: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: 10, minHeight: 48 },
+  seriesRow: { alignItems: 'center', backgroundColor: '#FFFCF5', borderBottomColor: '#D5CABB', borderBottomWidth: 1, flexDirection: 'row', gap: 10, minHeight: 72, padding: 12 },
+  activeTitle: { color: '#172C35', fontWeight: '700', marginTop: 4 },
   activationNote: { color: colors.muted, marginTop: 12 },
   balanceHint: { color: colors.muted, marginTop: 4, textAlign: 'right' },
   cancelButton: { marginTop: 12 },
   cancelNote: { color: colors.muted, fontSize: 12, lineHeight: 18 },
   cardBody: { width: '100%' },
-  chain: { marginTop: 20 },
-  chainHeading: { marginBottom: 8 },
+  chain: { marginTop: 24 },
+  chainHeading: { borderBottomColor: '#B64D2B', borderBottomWidth: 2, gap: 4, marginBottom: 12, paddingBottom: 10 },
   completionLabel: { color: colors.muted, fontSize: 12, textAlign: 'right' },
   completionPercent: { color: colors.primary, fontSize: 24, fontWeight: '700', textAlign: 'right' },
   filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
-  iconValueRow: { alignItems: 'center', flexDirection: 'row', gap: 4 },
+  filterLabel: { color: '#A44428', flexBasis: '100%', fontSize: 10, fontWeight: '800', letterSpacing: 1.2, marginBottom: 2 },
+  filterButton: { minHeight: 44 },
+  groupEyebrow: { color: '#A44428', fontSize: 10, fontWeight: '800', letterSpacing: 1.3 },
+  groupTitle: { color: '#172C35', fontSize: 22, fontWeight: '800', lineHeight: 28 },
+  groupIntro: { color: '#59666A', fontSize: 13, lineHeight: 19 },
+  iconValueRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
   completedStatus: { color: colors.primary, fontSize: 12, fontWeight: '700' },
-  lockedCard: { opacity: 0.72 },
+  lockedCard: { backgroundColor: '#F3EDE3' },
   lockedStatus: { color: colors.muted },
   layout: { width: '100%' },
-  pageHeading: { marginBottom: 12 },
+  pageHeading: { borderBottomColor: '#B64D2B', borderBottomWidth: 3, gap: 5, marginBottom: 16, paddingBottom: 16 },
+  pageEyebrow: { color: '#A44428', fontSize: 11, fontWeight: '800', letterSpacing: 1.5 },
+  pageTitle: { color: '#172C35', fontSize: 32, fontWeight: '800', letterSpacing: -0.8, lineHeight: 38 },
+  pageIntro: { color: '#59666A', fontSize: 14, lineHeight: 21 },
   overviewHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
   overviewProgress: { borderRadius: 6, height: 8, marginTop: 12 },
   overviewTitle: { flex: 1 },
@@ -308,11 +358,11 @@ const localStyles = StyleSheet.create({
   progress: { borderRadius: 6, height: 8 },
   progressTrack: { height: 8, marginTop: 10 },
   projectCardWrap: { marginBottom: 12 },
-  projectHeader: { alignItems: 'center', flexDirection: 'row', justifyContent: 'space-between' },
-  projectNameRow: { alignItems: 'center', flexDirection: 'row', gap: 6 },
+  projectHeader: { alignItems: 'flex-start', flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: 'space-between' },
+  projectNameRow: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   projectTitle: { flex: 1, marginRight: 12 },
   readyStatus: { color: colors.primary },
-  researchCard: { backgroundColor: colors.surface, borderRadius: 12, padding: 16, width: '100%' },
+  researchCard: { backgroundColor: '#FFFCF5', borderColor: '#D5CABB', borderLeftColor: '#B64D2B', borderLeftWidth: 3, borderRadius: 2, borderWidth: 1, padding: 16, width: '100%' },
   requirement: { color: colors.muted, display: 'none', flex: 1, fontSize: 12, lineHeight: 18 },
   requirementText: { color: colors.muted, flex: 1, fontSize: 12, lineHeight: 18 },
   requirementRow: { alignItems: 'center', flexDirection: 'row', gap: 6, marginTop: 8 },
@@ -321,6 +371,7 @@ const localStyles = StyleSheet.create({
   seriesProgress: { borderRadius: 4, height: 6 },
   seriesProgressHeader: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 12 },
   seriesProgressTrack: { height: 6, marginTop: 5 },
+  scopeButton: { alignSelf: 'flex-start', marginBottom: 10, minHeight: 44 },
   requirementsHeading: { marginTop: 12 },
   status: { fontSize: 12, fontWeight: '700', textAlign: 'right' },
   startButton: { marginTop: 12 },

@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { BackHandler, Pressable, StyleSheet, View } from "react-native";
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Button, Card, Divider, Surface, Text } from "react-native-paper";
 import type { FacilityCollection } from "@/game/facilities";
 import { FINANCE_REPORT_PERIODS, type Finance, type FinanceStatementData } from "@/game/finance";
@@ -9,10 +10,9 @@ import type { ResearchLedger } from "@/game/research";
 import { getResource } from "@/game/resources";
 import { colors } from "@/theme";
 import { formatCurrency, formatElapsedTime, formatNumber } from "@/utils";
-import { SectionHeading } from "@/ui/dashboard/components/DashboardPrimitives";
 import { useFinanceStatementData } from "./finance/useFinanceStatementData";
 
-type Page = "summary" | "assets" | "cash-flow";
+type Page = "overview" | "statement" | "assets" | "cash-flow";
 type StatementData = FinanceStatementData;
 type Props = {
   companyStartedAtGameTimeMs: number;
@@ -22,10 +22,23 @@ type Props = {
   inventory: Inventory;
   market: Market;
   research: ResearchLedger;
+  onWorkspaceChange?: () => void;
 };
 
 export function FinanceView(props: Props) {
-  const [page, setPage] = useState<Page>("summary");
+  const [page, setPage] = useState<Page>("overview");
+  const workspaceChange = useRef(props.onWorkspaceChange);
+  workspaceChange.current = props.onWorkspaceChange;
+  const openPage = (next: Page) => { setPage(next); workspaceChange.current?.(); };
+  useEffect(() => {
+    if (page === 'overview') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      setPage('overview');
+      workspaceChange.current?.();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [page]);
   const [period, setPeriod] = useState<(typeof FINANCE_REPORT_PERIODS)[number]["id"]>("all-time");
   const [cashFlowGroupMs, setCashFlowGroupMs] = useState(60_000);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
@@ -53,10 +66,12 @@ export function FinanceView(props: Props) {
   });
   return (
     <View style={s.screen}>
-      <SectionHeading eyebrow="FINANCE" title="Company finance" subtitle="Income, assets, and cash movement." />
-      <Nav page={page} setPage={setPage} />
+      {page !== 'overview' && <Pressable accessibilityLabel="Back to finance overview" accessibilityRole="button" onPress={() => openPage('overview')} style={s.back}><MaterialCommunityIcons color={colors.primary} name="arrow-left" size={20} /><Text style={s.backLabel}>Finance overview</Text></Pressable>}
+      <View style={s.heading}><Text style={s.eyebrow}>FINANCE / {page === 'overview' ? 'CONTROL ROOM' : page === 'statement' ? 'INCOME STATEMENT' : page === 'assets' ? 'ASSETS' : 'CASH FLOW'}</Text><Text accessibilityRole="header" style={s.title}>{page === 'overview' ? 'Company finance' : page === 'statement' ? 'Income statement' : page === 'assets' ? 'Asset register' : 'Cash-flow ledger'}</Text><Text style={s.subtitle}>{page === 'overview' ? 'Income, assets, and cash movement.' : page === 'statement' ? 'Income and expenses for the selected period.' : page === 'assets' ? 'Current company assets and facility valuation.' : 'Cash movements grouped by foreground time.'}</Text></View>
+      <Text style={s.periodLabel}>REPORT PERIOD</Text>
       <PeriodPicker period={period} setPeriod={setPeriod} />
-      {page === "summary" && <Summary data={data} />}
+      {page === "overview" && <Overview data={data} onOpen={openPage} />}
+      {page === "statement" && <Summary data={data} />}
       {page === "assets" && <Assets data={data} />}
       {page === "cash-flow" && (
         <CashFlow
@@ -74,28 +89,22 @@ export function FinanceView(props: Props) {
   );
 }
 
-function Nav({ page, setPage }: { page: Page; setPage: (page: Page) => void }) {
-  return (
-    <View style={s.nav}>
-      {(
-        [
-          ["summary", "Summary"],
-          ["assets", "Assets"],
-          ["cash-flow", "Cash flow"],
-        ] as const
-      ).map(([id, label]) => (
-        <Pressable
-          key={id}
-          onPress={() => setPage(id)}
-          style={[s.tab, page === id && s.tabActive]}
-        >
-          <Text style={[s.tabLabel, page === id && s.tabLabelActive]}>
-            {label}
-          </Text>
-        </Pressable>
-      ))}
+function Overview({ data, onOpen }: { data: StatementData; onOpen: (page: Page) => void }) {
+  const { assets, incomeStatement } = data;
+  const destinations: Array<{ page: Page; icon: keyof typeof MaterialCommunityIcons.glyphMap; title: string; caption: string; value: string }> = [
+    { page: 'statement', icon: 'chart-line', title: 'Income statement', caption: 'Income and expense detail', value: formatCurrency(incomeStatement.netIncome) },
+    { page: 'assets', icon: 'bank-outline', title: 'Asset register', caption: 'Cash, inventory, facilities and research', value: formatCurrency(assets.totalAssets) },
+    { page: 'cash-flow', icon: 'format-list-bulleted', title: 'Cash-flow ledger', caption: 'Explore grouped transactions and details', value: `${formatNumber(data.cashFlowRows.length)} groups` },
+  ];
+  return <View style={s.content}>
+    <View style={s.balancePanel}><Text style={s.balanceLabel}>AVAILABLE CASH</Text><Text style={s.balanceValue}>{formatCurrency(assets.cash)}</Text><Text style={s.balanceHint}>Current company balance</Text></View>
+    <View style={s.overviewMetrics}><View style={s.overviewMetric}><Text style={s.metricLabel}>INCOME</Text><Text style={s.metricValue}>{formatCurrency(incomeStatement.income)}</Text></View><View style={s.overviewMetric}><Text style={s.metricLabel}>EXPENSES</Text><Text style={s.metricValue}>{formatCurrency(incomeStatement.expenses)}</Text></View></View>
+    <View style={s.directory}><Text style={s.directoryTitle}>Financial reports</Text><Text style={s.directoryHint}>Choose a report to inspect the details</Text>
+      {destinations.map(({ page, icon, title, caption, value }) => <Pressable accessibilityRole="button" accessibilityLabel={`${title}, ${caption}, ${value}`} key={page} onPress={() => onOpen(page)} style={s.destination}>
+        <View style={s.destinationIcon}><MaterialCommunityIcons color={colors.accent} name={icon} size={22} /></View><View style={s.destinationCopy}><Text style={s.destinationTitle}>{title}</Text><Text style={s.hint}>{caption}</Text><Text style={s.destinationValue}>{value}</Text></View><MaterialCommunityIcons color={colors.muted} name="chevron-right" size={22} />
+      </Pressable>)}
     </View>
-  );
+  </View>;
 }
 function PeriodPicker({
   period,
@@ -134,8 +143,8 @@ function Row({
 }) {
   return (
     <View style={s.row}>
-      <Text style={strong ? s.strong : undefined}>{label}</Text>
-      <Text style={[strong ? s.strong : s.value, negative && s.negative, valueColor ? { color: valueColor } : undefined]}>
+      <Text style={[s.rowLabel, strong && s.strong]}>{label}</Text>
+      <Text style={[s.rowValue, strong ? s.strong : s.value, negative && s.negative, valueColor ? { color: valueColor } : undefined]}>
         {value}
       </Text>
     </View>
@@ -150,7 +159,7 @@ function Panel({
   title: string;
 }) {
   return (
-    <Card mode="contained">
+    <Card mode="contained" style={s.panel}>
       <Card.Content style={s.card}>
         <Text style={s.kicker}>{title}</Text>
         {children}
@@ -389,24 +398,34 @@ function CashFlow({
 const s = StyleSheet.create({
   screen: { gap: 10 },
   content: { gap: 10 },
-  nav: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  tab: {
-    alignItems: "center",
-    borderColor: "#C7D0CC",
-    borderRadius: 10,
-    borderWidth: 1,
-    flexGrow: 1,
-    justifyContent: "center",
-    minHeight: 42,
-    paddingHorizontal: 10,
-  },
-  tabActive: { backgroundColor: colors.primary, borderColor: colors.primary },
-  tabLabel: { color: colors.charcoal, fontSize: 12, fontWeight: "700" },
-  tabLabelActive: { color: colors.onDark },
+  back: { alignItems: 'center', alignSelf: 'flex-start', flexDirection: 'row', gap: 6, minHeight: 44, paddingRight: 12 },
+  backLabel: { color: colors.primary, fontWeight: '700' },
+  heading: { borderBottomColor: colors.charcoal, borderBottomWidth: 2, gap: 5, marginBottom: 4, paddingBottom: 14 },
+  eyebrow: { color: colors.accent, fontSize: 11, fontWeight: '800', letterSpacing: 1 },
+  title: { color: colors.charcoal, fontSize: 30, fontWeight: '800' },
+  subtitle: { color: colors.muted, lineHeight: 20 },
+  periodLabel: { color: colors.muted, fontSize: 11, fontWeight: '800', letterSpacing: 0.8 },
+  balancePanel: { backgroundColor: colors.primary, gap: 4, padding: 18 },
+  balanceLabel: { color: '#E8B09A', fontSize: 11, fontWeight: '800', letterSpacing: 1 },
+  balanceValue: { color: colors.onDark, fontSize: 28, fontWeight: '800' },
+  balanceHint: { color: '#E3E4DC', fontSize: 12 },
+  overviewMetrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  overviewMetric: { backgroundColor: colors.surface, borderColor: '#D8CBB7', borderWidth: 1, flexBasis: '47%', flexGrow: 1, gap: 4, padding: 12 },
+  metricLabel: { color: colors.muted, fontSize: 11, fontWeight: '800' },
+  metricValue: { color: colors.charcoal, fontSize: 16, fontWeight: '800' },
+  directory: { borderTopColor: colors.charcoal, borderTopWidth: 2, gap: 4, marginTop: 6, paddingTop: 12 },
+  directoryTitle: { color: colors.charcoal, fontSize: 20, fontWeight: '800' },
+  directoryHint: { color: colors.muted, fontSize: 12, marginBottom: 6 },
+  destination: { alignItems: 'center', backgroundColor: colors.surface, borderBottomColor: '#D8CBB7', borderBottomWidth: 1, flexDirection: 'row', gap: 12, minHeight: 82, padding: 12 },
+  destinationIcon: { alignItems: 'center', backgroundColor: colors.paleGreen, height: 44, justifyContent: 'center', width: 44 },
+  destinationCopy: { flex: 1, gap: 3 },
+  destinationTitle: { color: colors.charcoal, fontSize: 16, fontWeight: '800' },
+  destinationValue: { color: colors.primary, fontSize: 13, fontWeight: '700' },
   choices: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  panel: { backgroundColor: colors.surface, borderColor: '#CFC2AE', borderRadius: 4, borderWidth: 1 },
   card: { gap: 9 },
   kicker: {
-    color: colors.primary,
+    color: colors.accent,
     fontSize: 11,
     fontWeight: "700",
     letterSpacing: 1,
@@ -417,6 +436,8 @@ const s = StyleSheet.create({
     justifyContent: "space-between",
     gap: 10,
   },
+  rowLabel: { flex: 1, minWidth: 0 },
+  rowValue: { flexShrink: 1, textAlign: 'right' },
   value: { color: colors.charcoal, fontWeight: "700" },
   strong: { color: colors.charcoal, fontSize: 16, fontWeight: "800" },
   negative: { color: colors.error, fontWeight: "700" },
@@ -424,7 +445,9 @@ const s = StyleSheet.create({
   hint: { color: colors.muted, fontSize: 12, lineHeight: 18 },
   cash: {
     backgroundColor: colors.surface,
-    borderRadius: 12,
+    borderColor: '#D9CDBA',
+    borderRadius: 4,
+    borderWidth: 1,
     gap: 8,
     padding: 13,
   },
@@ -444,6 +467,6 @@ const s = StyleSheet.create({
     lineHeight: 18,
     paddingLeft: 12,
   },
-  empty: { backgroundColor: colors.surface, borderRadius: 12, padding: 14 },
+  empty: { backgroundColor: colors.surface, borderRadius: 4, padding: 14 },
 
 });

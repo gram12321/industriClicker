@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { Button, Card, Menu, Text, TextInput } from 'react-native-paper';
 import { getResource, RESOURCE_TYPES, type ResourceType } from '@/game/resources';
 import { SALES_ORDER_MAXIMUM_QUANTITY, SALES_ORDER_MINIMUM_QUANTITY } from '@/game/sales';
@@ -32,10 +32,10 @@ export function SalesOrderRequestCard({
   };
 
   return (
-    <Card mode="contained" style={styles.featureCard}>
+    <Card mode="contained" style={[styles.featureCard, localStyles.card]}>
       <Card.Content style={styles.cardContent}>
-        <Text style={styles.cardKicker}>SALES</Text>
-        <Text variant="titleLarge">Create customer order</Text>
+        <Text style={localStyles.eyebrow}>COMMERCIAL OFFICE  /  DEVELOPMENT</Text>
+        <Text style={localStyles.title}>Create customer order</Text>
         <Text style={styles.cardDescription}>
           Create a development customer order for a selected resource, amount, and locked quality.
         </Text>
@@ -95,3 +95,9 @@ export function SalesOrderRequestCard({
     </Card>
   );
 }
+
+const localStyles = StyleSheet.create({
+  card: { backgroundColor: '#FFFCF5', borderColor: '#D5CABB', borderLeftColor: '#B64D2B', borderLeftWidth: 4, borderRadius: 2, borderWidth: 1, elevation: 0 },
+  eyebrow: { color: '#A44428', fontSize: 10, fontWeight: '800', letterSpacing: 1.2 },
+  title: { color: '#172C35', fontSize: 22, fontWeight: '800', lineHeight: 28 },
+});

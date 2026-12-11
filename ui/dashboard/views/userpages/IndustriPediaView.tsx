@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
-import { Button, Card, List, Menu, Text } from 'react-native-paper';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { BackHandler, Pressable, StyleSheet, View } from 'react-native';
+import { Button, Card, List, Menu, Text, TextInput } from 'react-native-paper';
 import { FACILITY_GROUPS, getFacilityDefinition } from '@/game/facilities';
 import { FINANCE_INITIAL_BALANCE } from '@/game/company/companyConstants';
 import { ECONOMY_PHASES, type EconomyPhase } from '@/game/finance';
@@ -19,18 +19,41 @@ import { colors } from '@/theme';
 import { SALES_CUSTOMER_BID_MULTIPLIER_RANGE, SALES_CUSTOMER_DOMAIN_PROFILES, SALES_CUSTOMER_DOMAINS, SALES_CUSTOMER_PURCHASING_POWER_RANGE, SALES_CUSTOMER_TYPE_PROFILES, SALES_CUSTOMER_TYPES, SALES_ECONOMY_MULTIPLIERS, calculateSalesCustomerRelationshipDetails, getSalesCustomerRelationshipLabel, getSalesCustomerCatalogue, getSalesResourceProfile, type SalesCustomerDefinition, type SalesCustomerDomain, type SalesCustomerType, type SalesOrders } from '@/game/sales';
 
 
-export function IndustriPediaView({ companyPrestige, currentGameTimeMs, economyPhase, initialCustomerId, initialSection = 'resources', market, salesOrders }: { companyPrestige: number; currentGameTimeMs: number; economyPhase: EconomyPhase; initialCustomerId?: string | null; initialSection?: IndustriPediaSection; market: Market; salesOrders: SalesOrders }) {
-  const [activeSection, setActiveSection] = useState<IndustriPediaSection>(initialSection);
+export function IndustriPediaView({ companyPrestige, currentGameTimeMs, economyPhase, initialCustomerId, initialSection, market, onExit, onWorkspaceChange, salesOrders }: { companyPrestige: number; currentGameTimeMs: number; economyPhase: EconomyPhase; initialCustomerId?: string | null; initialSection?: IndustriPediaSection; market: Market; onExit?: () => void; onWorkspaceChange?: () => void; salesOrders: SalesOrders }) {
+  const [activeSection, setActiveSection] = useState<IndustriPediaSection | null>(initialSection ?? null);
+  const [deepLinked, setDeepLinked] = useState(initialSection !== undefined);
+  const [search, setSearch] = useState('');
+  const scrollReset = useRef(onWorkspaceChange);
+  scrollReset.current = onWorkspaceChange;
+  useEffect(() => { scrollReset.current?.(); }, [activeSection]);
+  useEffect(() => {
+    if (!activeSection) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (deepLinked && onExit) onExit();
+      else { setDeepLinked(false); setActiveSection(null); }
+      return true;
+    });
+    return () => subscription.remove();
+  }, [activeSection, deepLinked, onExit]);
+  const query = search.trim().toLowerCase();
+  const matches = INDUSTRIPEDIA_SECTIONS.map((section) => {
+    const entries = getReferenceIndexEntries(section.id, salesOrders);
+    const matchingEntries = query ? entries.filter((entry) => entry.toLowerCase().includes(query)) : [];
+    return { ...section, matchingEntries };
+  }).filter((section) => !query || section.label.toLowerCase().includes(query) || section.matchingEntries.length > 0);
 
   return <>
-    <SectionHeading eyebrow="INDUSTRIPEDIA" title="Company reference" subtitle="A quick reference for the systems currently available in your company." />
-    <View style={localStyles.sectionTabs}>
-      {INDUSTRIPEDIA_SECTIONS.map((section) => (
-        <Button compact key={section.id} mode={activeSection === section.id ? 'contained' : 'outlined'} onPress={() => setActiveSection(section.id)}>
-          {section.label}
-        </Button>
-      ))}
-    </View>
+    {!activeSection ? <>
+      {onExit && <Button accessibilityLabel="Back to previous screen" icon="arrow-left" onPress={onExit} style={localStyles.referenceBack}>Back</Button>}
+      <View style={localStyles.referenceHero}><Text style={localStyles.referenceEyebrow}>INDUSTRIPEDIA</Text><Text accessibilityRole="header" style={localStyles.referenceTitle}>Company reference</Text><Text style={localStyles.referenceIntro}>Explore the systems, goods and customers in your company.</Text></View>
+      <TextInput accessibilityLabel="Search reference topics" label="Search topics and entries" mode="outlined" onChangeText={setSearch} value={search} style={localStyles.referenceSearch} />
+      <Text style={styles.cardKicker}>REFERENCE INDEX</Text>
+      {matches.length === 0 && <Text style={styles.cardDescription}>No reference topics match your search.</Text>}
+      {matches.map((section) => <Pressable accessibilityLabel={`Open ${section.label} reference`} accessibilityRole="button" key={section.id} onPress={() => { setDeepLinked(false); setActiveSection(section.id); }} style={localStyles.referenceEntry}><View style={localStyles.referenceEntryText}><Text style={localStyles.referenceEntryTitle}>{section.label}</Text>{section.matchingEntries.length > 0 && <Text style={styles.cardDescription}>{`Matches: ${section.matchingEntries.slice(0, 3).join(', ')}${section.matchingEntries.length > 3 ? ' ...' : ''}`}</Text>}</View><Text style={localStyles.referenceArrow}>{'>'}</Text></Pressable>)}
+    </> : <>
+      <Button accessibilityLabel={deepLinked && onExit ? 'Back to previous screen' : 'Back to reference index'} icon="arrow-left" onPress={() => { if (deepLinked && onExit) onExit(); else { setDeepLinked(false); setActiveSection(null); } }} style={localStyles.referenceBack}>{deepLinked && onExit ? 'Back' : 'Reference index'}</Button>
+      <Text style={styles.cardKicker}>INDUSTRIPEDIA / {INDUSTRIPEDIA_SECTIONS.find((section) => section.id === activeSection)?.label.toUpperCase()}</Text>
+    </>}
     {activeSection === 'resources' && <ResourcesSection />}
     {activeSection === 'facilities' && <FacilitiesSection />}
     {activeSection === 'recipes' && <RecipesSection />}
@@ -60,6 +83,22 @@ const INDUSTRIPEDIA_SECTIONS: ReadonlyArray<{ id: IndustriPediaSection; label: s
   { id: 'customer-types', label: 'Customer types' },
   { id: 'customers', label: 'Customers' },
 ];
+
+function getReferenceIndexEntries(section: IndustriPediaSection, salesOrders: SalesOrders): string[] {
+  switch (section) {
+    case 'resources': return RESOURCE_TYPES.map((resourceType) => getResource(resourceType).name);
+    case 'facilities': return FACILITY_GROUPS.flatMap((group) => group.facilities.map((facilityType) => getFacilityDefinition(facilityType).name));
+    case 'recipes': return FACILITY_GROUPS.flatMap((group) => group.facilities.flatMap((facilityType) => getFacilityDefinition(facilityType).recipes.map(formatRecipeName)));
+    case 'customers': return salesOrders.getCustomerCatalogue().map((customer) => customer.name);
+    case 'customer-domains': return SALES_CUSTOMER_DOMAINS.map((domain) => SALES_CUSTOMER_DOMAIN_PROFILES[domain].label);
+    case 'customer-types': return SALES_CUSTOMER_TYPES.map((type) => SALES_CUSTOMER_TYPE_PROFILES[type].label);
+    case 'market-flow': return ['price', 'supply', 'quality', 'diffusion', 'regional', 'global'];
+    case 'finance': return ['balance', 'assets', 'cash flow', 'income', 'expenses'];
+    case 'economy': return [...ECONOMY_PHASES];
+    case 'prestige': return ['relationship', 'standing'];
+    case 'achievements': return ['milestones', 'rewards'];
+  }
+}
 
 const CUSTOMER_DOMAIN_METRIC_ICONS = {
   bidRange: APP_ICONS.bid,
@@ -589,6 +628,16 @@ function getResourceSummary(resourceType: (typeof RESOURCE_TYPES)[number]): Reac
 }
 
 const localStyles = StyleSheet.create({
+  referenceHero: { backgroundColor: '#172C35', gap: 8, padding: 20 },
+  referenceEyebrow: { color: '#F3B399', fontSize: 11, fontWeight: '800', letterSpacing: 1.3 },
+  referenceTitle: { color: '#FFFFFF', fontSize: 30, fontWeight: '900' },
+  referenceIntro: { color: '#E8E3D8', lineHeight: 21 },
+  referenceSearch: { backgroundColor: '#FFFCF5' },
+  referenceEntry: { alignItems: 'center', backgroundColor: '#FFFCF5', borderBottomColor: '#D5CABB', borderBottomWidth: 1, flexDirection: 'row', gap: 12, minHeight: 64, padding: 14 },
+  referenceEntryText: { flex: 1, gap: 3 },
+  referenceEntryTitle: { color: '#172C35', fontSize: 16, fontWeight: '800' },
+  referenceArrow: { color: '#A44428', fontSize: 22, fontWeight: '700' },
+  referenceBack: { alignSelf: 'flex-start', marginLeft: -12 },
   accordionBody: { gap: 10, paddingBottom: 12, paddingHorizontal: 16 },
   accordionCardContent: { paddingHorizontal: 0, paddingVertical: 0 },
   balanceCentre: { backgroundColor: colors.muted, bottom: 0, left: '50%', position: 'absolute', top: 0, width: 2 },

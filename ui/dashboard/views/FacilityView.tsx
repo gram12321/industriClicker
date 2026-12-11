@@ -1,7 +1,7 @@
-import { memo, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
-import { FlatList, ScrollView, View } from 'react-native';
+import { memo, useCallback, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
+import { BackHandler, FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Button, Card, Checkbox, IconButton, List, ProgressBar, SegmentedButtons, Text, TouchableRipple } from 'react-native-paper';
+import { Button, Checkbox, IconButton, ProgressBar, SegmentedButtons, Text, TouchableRipple } from 'react-native-paper';
 import { colors } from '@/theme';
 import { calculateFacilityAssetBreakdown, FINANCE_REPORT_PERIODS, type Finance, type FinanceReportPeriod } from '@/game/finance';
 import {
@@ -48,49 +48,48 @@ import { BASE_WORK_PER_MINUTE } from '@/game/core/time';
 import type { TutorialProductionPresentation } from '@/game/tutorial';
 import { getResource, ResourceType } from '@/game/resources';
 import { clamp, formatCurrency, formatDuration, formatNumber, formatPercent, getColorClass } from '@/utils';
-import { DetailRow, SectionHeading, WorkMetric } from '@/ui/dashboard/components/DashboardPrimitives';
+import { DetailRow, WorkMetric } from '@/ui/dashboard/components/DashboardPrimitives';
 import { TooltipAppIcon, TooltipMaterialIcon, TooltipResourceIcon, TooltipTextIcon } from '@/ui/dashboard/components/Tooltip';
 import { FacilityRepairDialog } from '@/ui/dashboard/components/dialog/FacilityDialogs';
 import { formatRecipeName } from '@/ui/dashboard/helpers/recipeFormatters';
-import { styles } from '@/ui/dashboard/helpers/dashboard.styles';
+import { styles } from '@/ui/dashboard/helpers/facility.styles';
 import { APP_ICONS, RECIPE_ICONS } from '@/icons';
 import { useGameStore, type ResearchAvailability } from '@/game/core/stores';
 
-type FacilityDetailTab = 'efficiency' | 'recipe' | 'upgrades' | 'finance';
+type FacilityDetailTab = 'overview' | 'efficiency' | 'recipe' | 'upgrades' | 'finance';
 type FacilityListSort = 'type' | 'condition' | 'net-gain';
 
-const FacilitySummaryCard = memo(function FacilitySummaryCard({ conditionColor, conditionLabel, displayName, facilityId, groupLabel, icon, isPaused, netGainLabel, onSelectFacility, progressLabel, progressPercent, recipeLabel, showGroup }: {
+function FacilityHeading({ count }: { count: number }) {
+  return <View style={styles.facilityHeading}>
+    <View style={styles.facilityHeadingTop}><Text style={styles.cardKicker}>OPERATIONS / FACILITIES</Text><Text style={styles.facilityHeadingCount}>{formatNumber(count)} BUILT</Text></View>
+    <Text accessibilityRole="header" style={styles.facilityHeadingTitle}>Facilities</Text>
+    <Text style={styles.facilityHeadingSubtitle}>Manage your constructed facilities and build new ones.</Text>
+  </View>;
+}
+
+const FacilitySummaryCard = memo(function FacilitySummaryCard({ conditionColor, conditionLabel, displayName, facilityId, groupLabel, icon, status, netGainLabel, onSelectFacility, progressLabel, progressPercent, recipeLabel, showGroup }: {
   conditionColor: string;
   conditionLabel: string;
   displayName: string;
   facilityId: string;
   groupLabel: string;
   icon: string;
-  isPaused: boolean;
+  status: ReturnType<typeof getFacilityProductionStatus>;
   netGainLabel: string | null;
-  onSelectFacility: Dispatch<SetStateAction<string | null>>;
+  onSelectFacility: (id: string) => void;
   progressLabel: string | null;
   progressPercent: number | null;
   recipeLabel: string;
   showGroup: boolean;
 }) {
-  return <View>{showGroup && <Text style={styles.cardKicker}>{groupLabel}</Text>}<Card mode="contained" style={styles.facilitySummaryCard}><List.Item
-    accessibilityLabel={`Open ${displayName}`}
-    description={<View style={styles.facilityHeader}>
-      <View style={styles.facilityHeaderRow}><Text style={styles.cardDescription}>{recipeLabel}</Text>{progressLabel && <WorkMetric value={progressLabel} />}</View>
-      {progressPercent !== null && <ProgressBar color={colors.primary} progress={progressPercent / 100} style={styles.productionProgressBar} />}
-      {netGainLabel && <Text style={styles.productionTimeLeft}>Net gain/min: {netGainLabel}</Text>}
-      <View style={styles.facilityMetrics}>
-        <FacilityMetric color={conditionColor} icon={APP_ICONS.repair} label="Condition" value={conditionLabel} />
-        {isPaused && <View accessibilityLabel="Production paused" style={styles.facilityPauseMetric}><TooltipMaterialIcon color={colors.error} label="Production paused" name={APP_ICONS.pause} size={14} /></View>}
-      </View>
-    </View>}
-    left={() => <TooltipMaterialIcon color={colors.muted} label={displayName} name={icon} size={24} />}
-    onPress={() => onSelectFacility(facilityId)}
-    right={(props) => <List.Icon {...props} icon="chevron-right" />}
-    title={displayName}
-    titleStyle={styles.facilityTitle}
-  /></Card></View>;
+  return <View>{showGroup && <Text style={dispatchStyles.group}>{groupLabel}</Text>}
+    <View style={dispatchStyles.boardRow}>
+      <View style={dispatchStyles.boardTop}><TooltipMaterialIcon color={colors.primary} label={displayName} name={icon} size={21} /><Pressable accessibilityLabel={`Open ${displayName}`} accessibilityRole="button" onPress={() => onSelectFacility(facilityId)} style={dispatchStyles.boardOpen}><Text style={dispatchStyles.boardName}>{displayName}</Text><MaterialCommunityIcons color={colors.muted} name="arrow-right" size={20} /></Pressable></View>
+      <Text style={dispatchStyles.boardRecipe}>{recipeLabel}{status === 'paused' ? ' · PAUSED' : status === 'missing-inputs' ? ' · MISSING INPUTS' : ''}</Text>
+      {progressPercent !== null && <ProgressBar color={colors.primary} progress={progressPercent / 100} style={dispatchStyles.progress} />}
+      <View style={dispatchStyles.boardMeta}>{progressLabel && <WorkMetric value={progressLabel} />}<FacilityMetric color={conditionColor} icon={APP_ICONS.repair} label="Condition" value={conditionLabel} />{(status === 'paused' || status === 'missing-inputs') && <TooltipMaterialIcon color={colors.error} label={status === 'paused' ? 'Production manually paused' : 'Production paused: missing inputs'} name={APP_ICONS.pause} size={14} />}{netGainLabel && <Text style={dispatchStyles.boardNet}>Net gain/min: {netGainLabel}</Text>}</View>
+    </View>
+  </View>;
 });
 
 type ProductionViewContentProps = {
@@ -156,10 +155,15 @@ function ProductionViewContent({
   const [facilityListSort, setFacilityListSort] = useState<FacilityListSort>('type');
   const [selectedFacilityId, setSelectedFacilityId] = useState<string | null>(null);
   const [repairFacilityId, setRepairFacilityId] = useState<string | null>(null);
+  const selectFacility = useCallback((id: string) => {
+    setFacilityDetailTabs((current) => ({ ...current, [id]: 'overview' }));
+    setSelectedFacilityId(id);
+  }, []);
   const completedResearchProjectIds = research.getCompletedProjectIds();
   const producedByResource = resourceFlow.getLifetimeFacilityOutputByResource();
   const buildFacilityButtonRef = useRef<View>(null);
   const firstFacilityFocusRef = useRef<View>(null);
+  const detailScrollRef = useRef<ScrollView>(null);
   const builtFacilities = facilities.getAll();
   const tutorialFacilityId = isFirstFacilityTutorial ? builtFacilities[0]?.getView().id ?? null : null;
   const activeFacilityId = tutorialFacilityId ?? selectedFacilityId;
@@ -204,6 +208,23 @@ function ProductionViewContent({
     if (selectedFacilityId && !facilities.get(selectedFacilityId)) setSelectedFacilityId(null);
   }, [facilities, selectedFacilityId]);
 
+  useEffect(() => {
+    if (!isFirstFacilityTutorial) detailScrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [selectedFacilityId, facilityDetailTabs, isFirstFacilityTutorial]);
+
+  useEffect(() => {
+    if (!selectedFacilityId || isFirstFacilityTutorial) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if ((facilityDetailTabs[selectedFacilityId] ?? 'overview') !== 'overview') {
+        setFacilityDetailTabs((current) => ({ ...current, [selectedFacilityId]: 'overview' }));
+      } else {
+        setSelectedFacilityId(null);
+      }
+      return true;
+    });
+    return () => subscription.remove();
+  }, [selectedFacilityId, facilityDetailTabs, isFirstFacilityTutorial]);
+
   const renderFacilitySummary = ({ item, index }: { item: typeof orderedFacilities[number]; index: number }) => {
     const { facilityView, group } = item;
     const definition = getFacilityDefinition(facilityView.facilityType);
@@ -213,7 +234,7 @@ function ProductionViewContent({
     const showGroup = facilityListSort === 'type' && (index === 0 || orderedFacilities[index - 1].group.id !== group.id);
     const usesIndependentOutputProgress = activeRecipe ? hasIndependentOutputProgress(activeRecipe) : false;
     const progressPercent = activeRecipe && !usesIndependentOutputProgress ? clamp(((facilityView.recipeProgress[activeRecipe.name] ?? 0) / (activeRecipe.requiredWork * facilityView.sizeMultiplier)) * 100, 0, 100) : null;
-    return <FacilitySummaryCard conditionColor={getColorClass(facilityView.facilityCondition)} conditionLabel={formatPercent(facilityView.facilityCondition, { decimals: 0 })} displayName={facilityView.displayName} facilityId={facilityView.id} groupLabel={group.label} icon={definition.icon} isPaused={productionStatus === 'missing-inputs' || productionStatus === 'paused'} netGainLabel={productionEconomics ? formatCurrency(productionEconomics.netGainPerMinute) : null} onSelectFacility={setSelectedFacilityId} progressLabel={activeRecipe && productionEconomics ? usesIndependentOutputProgress ? 'Independent outputs' : formatRecipeProgress(facilityView.recipeProgress[activeRecipe.name] ?? 0, activeRecipe.requiredWork * facilityView.sizeMultiplier, productionEconomics.effectiveWorkPerMinute) : null} progressPercent={progressPercent} recipeLabel={activeRecipe ? formatRecipeName(activeRecipe) : 'No active recipe'} showGroup={showGroup} />;
+    return <FacilitySummaryCard conditionColor={getColorClass(facilityView.facilityCondition)} conditionLabel={formatPercent(facilityView.facilityCondition, { decimals: 0 })} displayName={facilityView.displayName} facilityId={facilityView.id} groupLabel={group.label} icon={definition.icon} status={productionStatus} netGainLabel={productionEconomics ? formatCurrency(productionEconomics.netGainPerMinute) : null} onSelectFacility={selectFacility} progressLabel={activeRecipe && productionEconomics ? usesIndependentOutputProgress ? 'Independent outputs' : formatRecipeProgress(facilityView.recipeProgress[activeRecipe.name] ?? 0, activeRecipe.requiredWork * facilityView.sizeMultiplier, productionEconomics.effectiveWorkPerMinute) : null} progressPercent={progressPercent} recipeLabel={activeRecipe ? formatRecipeName(activeRecipe) : 'No active recipe'} showGroup={showGroup} />;
   };
 
   if (!isShowingFacilityDetail) {
@@ -222,7 +243,7 @@ function ProductionViewContent({
       data={orderedFacilities}
       keyExtractor={({ facilityView }) => facilityView.id}
       ListEmptyComponent={<DetailRow label="Constructed facilities" value="None yet" />}
-      ListHeaderComponent={<View style={styles.facilityListHeader}><View style={isProductionTutorial ? styles.tutorialProductionOverview : undefined}><SectionHeading eyebrow="OPERATIONS" title="Facilities" subtitle="Manage your constructed facilities and build new ones." /><View ref={buildFacilityButtonRef} onLayout={measureBuildFacilityButton}><Button icon={APP_ICONS.add} mode="contained" style={isBuildFacilityTutorial ? styles.tutorialBuildFacilityButton : undefined} onPress={openConstructionYard}>Build facility</Button></View></View><View style={styles.facilityListControls}><Text style={styles.cardKicker}>SORT FACILITIES</Text><SegmentedButtons buttons={[{ label: 'Type', value: 'type' }, { label: 'Condition', value: 'condition' }, { label: 'Net gain', value: 'net-gain' }]} onValueChange={(value) => setFacilityListSort(value as FacilityListSort)} value={facilityListSort} />{facilityListSort !== 'type' && <Text style={styles.facilityListSortHint}>{facilityListSort === 'net-gain' ? 'Highest values first.' : 'Lowest values first.'}</Text>}</View></View>}
+      ListHeaderComponent={<View style={styles.facilityListHeader}><View style={isProductionTutorial ? styles.tutorialProductionOverview : undefined}><FacilityHeading count={builtFacilities.length} /><View ref={buildFacilityButtonRef} onLayout={measureBuildFacilityButton}><Button icon={APP_ICONS.add} mode="contained" style={isBuildFacilityTutorial ? styles.tutorialBuildFacilityButton : undefined} onPress={openConstructionYard}>Build facility</Button></View></View><View style={styles.facilityListControls}><Text style={styles.cardKicker}>SORT FACILITIES</Text><SegmentedButtons buttons={[{ label: 'Type', value: 'type' }, { label: 'Condition', value: 'condition' }, { label: 'Net gain', value: 'net-gain' }]} onValueChange={(value) => setFacilityListSort(value as FacilityListSort)} value={facilityListSort} />{facilityListSort !== 'type' && <Text style={styles.facilityListSortHint}>{facilityListSort === 'net-gain' ? 'Highest values first.' : 'Lowest values first.'}</Text>}</View></View>}
       onScroll={refreshTutorialHighlight}
       onScrollBeginDrag={onScrollBeginDrag}
       scrollEventThrottle={16}
@@ -231,9 +252,12 @@ function ProductionViewContent({
     />;
   }
 
-  return <ScrollView contentContainerStyle={[styles.content, (isProductionTutorial || isFirstFacilityTutorial) && styles.tutorialScrollableContent]} onScroll={refreshTutorialHighlight} onScrollBeginDrag={onScrollBeginDrag} scrollEventThrottle={16} showsVerticalScrollIndicator>
-    <View style={isProductionTutorial ? styles.tutorialProductionOverview : undefined}><SectionHeading eyebrow="OPERATIONS" title="Facilities" subtitle="Manage your constructed facilities and build new ones." />
-      {!isFirstFacilityTutorial && <Button icon="arrow-left" mode="outlined" onPress={() => setSelectedFacilityId(null)}>All facilities</Button>}
+  return <ScrollView ref={detailScrollRef} contentContainerStyle={[styles.content, (isProductionTutorial || isFirstFacilityTutorial) && styles.tutorialScrollableContent]} onScroll={refreshTutorialHighlight} onScrollBeginDrag={onScrollBeginDrag} scrollEventThrottle={16} showsVerticalScrollIndicator>
+    <View style={isProductionTutorial ? styles.tutorialProductionOverview : undefined}>{isFirstFacilityTutorial && <FacilityHeading count={builtFacilities.length} />}
+      {!isFirstFacilityTutorial && <Button icon="arrow-left" mode="outlined" onPress={() => {
+        if (activeFacilityId && (facilityDetailTabs[activeFacilityId] ?? 'overview') !== 'overview') setFacilityDetailTabs((current) => ({ ...current, [activeFacilityId]: 'overview' }));
+        else setSelectedFacilityId(null);
+      }}>{activeFacilityId && (facilityDetailTabs[activeFacilityId] ?? 'overview') !== 'overview' ? 'Facility command' : 'Dispatch board'}</Button>}
     </View>
     {detailFacilities.map(({ facility, facilityView, group }, index) => {
       const facilityType = facilityView.facilityType;
@@ -295,7 +319,7 @@ function ProductionViewContent({
       const projectedOutputNetGain = activeRecipe && getActiveOutputQuality ? calculateProjectedFacilityUpgradeNetGainPerMinute(facility, activeRecipe, market, getRecipeResearchWorkSpeedMultiplier(activeRecipe.name, completedResearchProjectIds), 'output', (resourceType) => inventory.getQuality(resourceType), getActiveOutputQuality) : undefined;
       const projectedConditionNetGain = activeRecipe && getActiveOutputQuality ? calculateProjectedFacilityUpgradeNetGainPerMinute(facility, activeRecipe, market, getRecipeResearchWorkSpeedMultiplier(activeRecipe.name, completedResearchProjectIds), 'condition', (resourceType) => inventory.getQuality(resourceType), getActiveOutputQuality) : undefined;
       const isExpanded = collapsedFacilities[facilityId] !== true;
-      const activeDetailTab = isFirstFacilityTutorial && index === 0 ? (firstFacilityStep === 'upgrades' || firstFacilityStep === 'inventory-transition' ? 'upgrades' : firstFacilityStep === 'footprint' || firstFacilityStep === 'research' || firstFacilityStep === 'recipe-card' || firstFacilityStep === 'recipe-automation' || firstFacilityStep === 'recipe-optional-inputs' || firstFacilityStep === 'recipe-economics' ? 'recipe' : 'efficiency') : (facilityDetailTabs[facilityId] ?? 'recipe');
+      const activeDetailTab = isFirstFacilityTutorial && index === 0 ? (firstFacilityStep === 'upgrades' || firstFacilityStep === 'inventory-transition' ? 'upgrades' : firstFacilityStep === 'footprint' || firstFacilityStep === 'research' || firstFacilityStep === 'recipe-card' || firstFacilityStep === 'recipe-automation' || firstFacilityStep === 'recipe-optional-inputs' || firstFacilityStep === 'recipe-economics' ? 'recipe' : 'efficiency') : (facilityDetailTabs[facilityId] ?? 'overview');
       const financePeriod = facilityFinancePeriods[facilityId] ?? 'all-time';
       const assetBreakdown = (activeDetailTab === 'finance' ? calculateFacilityAssetBreakdown(facility, market, finance) : undefined) as ReturnType<typeof calculateFacilityAssetBreakdown>;
       const facilityPerformance = (activeDetailTab === 'finance' ? finance.getFacilityPerformance(facilityId, financePeriod, currentGameTimeMs) : undefined) as ReturnType<Finance['getFacilityPerformance']>;
@@ -321,14 +345,14 @@ function ProductionViewContent({
       const isRecipeFocus = isFirstFacility && focusTarget === 'recipe';
 
       const showGroup = index === 0 || orderedFacilities[index - 1].group.id !== group.id;
-      return <View key={facilityId}>{showGroup && <Text style={styles.cardKicker}>{group.label}</Text>}<Card mode="contained" style={[styles.featureCard, isFirstFacility && !focusTarget && styles.tutorialFirstFacilityCard]}><Card.Content>
-        <View ref={isFirstFacility && focusTarget === 'header' ? firstFacilityFocusRef : undefined} onLayout={isFirstFacility && focusTarget === 'header' ? measureFirstFacilityFocus : undefined} style={isFirstFacility && focusTarget === 'header' ? styles.tutorialFirstFacilityHeader : undefined}>
+      return <View key={facilityId}>{showGroup && <Text style={styles.cardKicker}>{group.label}</Text>}<View style={[dispatchStyles.commandScreen, isFirstFacility && !focusTarget && styles.tutorialFirstFacilityCard]}>
+        {(activeDetailTab === 'overview' || isFirstFacility) && <View ref={isFirstFacility && focusTarget === 'header' ? firstFacilityFocusRef : undefined} onLayout={isFirstFacility && focusTarget === 'header' ? measureFirstFacilityFocus : undefined} style={isFirstFacility && focusTarget === 'header' ? styles.tutorialFirstFacilityHeader : undefined}>
         <View style={styles.facilityDetailHeader}>
           <View style={styles.facilityDetailIdentity}>
             <TooltipMaterialIcon color={colors.muted} label={definition.name} name={definition.icon} size={24} />
             <Text style={styles.facilityTitle}>{facilityName}</Text>
           </View>
-          <View style={styles.facilityTopActions}>{activeRecipe && <IconButton accessibilityLabel={`${facilityView.isActive ? 'Pause' : 'Resume'} ${facilityName}`} icon={facilityView.isActive ? APP_ICONS.pause : APP_ICONS.resume} onPress={() => setFacilityProductionActive(facilityId, !facilityView.isActive)} size={20} />}<IconButton accessibilityLabel={`Sell ${facilityName}`} icon={APP_ICONS.destroy} iconColor={colors.error} onPress={() => requestFacilityDestruction(facilityId)} size={20} /><IconButton accessibilityLabel={`${isExpanded ? 'Collapse' : 'Expand'} ${facilityName}`} icon={isExpanded ? APP_ICONS.collapse : APP_ICONS.expand} onPress={() => setCollapsedFacilities((current) => ({ ...current, [facilityId]: isExpanded }))} size={20} /></View>
+          <View style={dispatchStyles.primaryActions}>{activeRecipe && <Button accessibilityLabel={`${facilityView.isActive ? 'Pause' : 'Resume'} ${facilityName}`} icon={facilityView.isActive ? APP_ICONS.pause : APP_ICONS.resume} mode="outlined" onPress={() => setFacilityProductionActive(facilityId, !facilityView.isActive)}>{facilityView.isActive ? 'Pause' : 'Resume'}</Button>}<Button accessibilityLabel={`Sell ${facilityName}`} icon={APP_ICONS.destroy} onPress={() => requestFacilityDestruction(facilityId)} textColor={colors.error}>Sell facility</Button>{activeDetailTab === 'overview' && <Button accessibilityLabel={`${isExpanded ? 'Collapse' : 'Expand'} operating status for ${facilityName}`} icon={isExpanded ? APP_ICONS.collapse : APP_ICONS.expand} onPress={() => setCollapsedFacilities((current) => ({ ...current, [facilityId]: isExpanded }))}>{isExpanded ? 'Less status' : 'More status'}</Button>}</View>
           <View style={styles.facilityHeader}>
             <View style={styles.facilityHeaderRow}><Text style={styles.cardDescription}>{activeRecipe ? formatRecipeName(activeRecipe) : 'No active recipe'}</Text>{activeRecipe && <WorkMetric value={hasIndependentOutputProgress(activeRecipe) ? 'Independent outputs' : formatRecipeProgress(facilityView.recipeProgress[activeRecipe.name] ?? 0, activeRecipe.requiredWork * sizeMultiplier, effectiveWorkPerMinute)} />}</View>
             <View style={styles.facilityMetrics}>
@@ -342,25 +366,30 @@ function ProductionViewContent({
             </View>
           </View>
         </View>
-        </View>
-        {!isExpanded && activeRecipe && activeProductionEconomics && <FacilityProductionStatus compact decayCostPerMinute={decayCostPerMinute} effectiveWorkPerMinute={effectiveWorkPerMinute} inputEffects={activeInputPlan?.effects} netGainPerMinute={activeProductionEconomics.netGainPerMinute} outputMultiplier={outputMultiplier} outputProgress={facilityView.recipeOutputProgress[activeRecipe.name]} progress={facilityView.recipeProgress[activeRecipe.name] ?? 0} recipe={activeRecipe} sizeMultiplier={sizeMultiplier} status={productionStatus} valuePerMinute={activeProductionEconomics.valuePerMinute} />}
-        {isExpanded && <>
-          <View style={styles.facilityProductionSection}>
+        </View>}
+        {activeDetailTab === 'overview' && <View style={dispatchStyles.commandMenu}>
+          <Text style={dispatchStyles.menuTitle}>FACILITY COMMAND</Text>
+          <Text style={dispatchStyles.menuIntro}>Choose a job to manage this facility.</Text>
+          {([
+            ['recipe', 'Production line', 'Manage the cycle, inputs and recipes', 'clipboard-list-outline'],
+            ['efficiency', 'Service', 'Condition, repairs and auto-repair', 'wrench-outline'],
+            ['upgrades', 'Improvements', 'Infrastructure, machinery and specializations', 'arrow-up-bold-box-outline'],
+            ['finance', 'Accounts', 'Operating results and capital', 'chart-box-outline'],
+          ] as const).map(([id, title, description, icon]) => <Pressable accessibilityLabel={`Open ${title} for ${facilityName}`} accessibilityRole="button" key={id} onPress={() => setFacilityDetailTabs((current) => ({ ...current, [facilityId]: id }))} style={dispatchStyles.commandRow}><MaterialCommunityIcons color={colors.primary} name={icon} size={22} /><View style={dispatchStyles.commandText}><Text style={dispatchStyles.commandTitle}>{title}</Text><Text style={dispatchStyles.commandDescription}>{description}</Text></View><MaterialCommunityIcons color={colors.muted} name="chevron-right" size={22} /></Pressable>)}
+        </View>}
+        {activeDetailTab === 'overview' && !isExpanded && activeRecipe && activeProductionEconomics && <FacilityProductionStatus compact decayCostPerMinute={decayCostPerMinute} effectiveWorkPerMinute={effectiveWorkPerMinute} inputEffects={activeInputPlan?.effects} netGainPerMinute={activeProductionEconomics.netGainPerMinute} outputMultiplier={outputMultiplier} outputProgress={facilityView.recipeOutputProgress[activeRecipe.name]} progress={facilityView.recipeProgress[activeRecipe.name] ?? 0} recipe={activeRecipe} sizeMultiplier={sizeMultiplier} status={productionStatus} valuePerMinute={activeProductionEconomics.valuePerMinute} />}
+        {(isExpanded || activeDetailTab !== 'overview') && <>
+          {activeDetailTab !== 'overview' && <View><Text style={dispatchStyles.workspaceFacility}>{facilityName}</Text><Text accessibilityRole="header" style={dispatchStyles.workspaceTitle}>{activeDetailTab === 'recipe' ? 'Production line' : activeDetailTab === 'efficiency' ? 'Service' : activeDetailTab === 'upgrades' ? 'Improvements' : 'Accounts'}</Text></View>}
+          {(activeDetailTab === 'overview' || activeDetailTab === 'recipe' || isFirstFacility) && <View style={styles.facilityProductionSection}>
             {activeRecipe && <View style={styles.facilityProductionTop}><FacilityResourceSummary inputPlan={activeInputPlan ?? undefined} inputQ={qualityInputQ} inputSourceCost={facilityView.recipeInputSourceCost} maintenanceCost={calculateFacilityProductionMaintenanceCost(facilityView, activeRecipe, market)} sizeMultiplier={sizeMultiplier} getQualityBreakdown={(output, weightedInputQ, facilityMaxQ) => calculateOutputQuality({ researchMaxQ: getResourceResearchMaxQ(output.resourceType, completedResearchProjectIds), weightedInputQ, upgradeMaxQ: facilityMaxQ, productionMaxQ: calculateProductionMaxQ(producedByResource[output.resourceType]), outputBonusQ: (output.outputBonusQ ?? 0) + (facilityView.recipeInputEffects?.qualityBoost ?? activeInputPlan?.effects.qualityBoost ?? 0), outputQualityMultiplier: output.outputQualityMultiplier })} inventory={inventory} outputMultiplier={outputMultiplier * (facilityView.recipeInputEffects?.outputMultiplier ?? activeInputPlan?.effects.outputMultiplier ?? 1)} recipe={activeRecipe} upgradeMaxQ={upgradeMaxQ} /><View style={styles.facilityRecipeActions}>
               <IconButton accessibilityLabel={allInputsAutoBuyEnabled ? 'Disable autobuy for production cycle inputs' : 'Allow autobuy for production cycle inputs'} containerColor={allInputsAutoBuyEnabled ? colors.marketAutomationActive : colors.marketAutomation} disabled={productionCycleInputs.length === 0} icon={APP_ICONS.marketAutoBuy} iconColor={colors.onDark} onPress={() => productionCycleInputs.forEach((input) => setMarketAutomation(input.resourceType, { autoBuyEnabled: !allInputsAutoBuyEnabled }))} size={16} style={styles.facilityRecipeActionButton} />
               <IconButton accessibilityLabel="Buy missing inputs for one production cycle" containerColor={colors.marketBuy} disabled={!hasMissingCycleInputs} icon={APP_ICONS.marketBuy} iconColor={colors.onDark} onPress={() => productionCycleInputs.forEach((input) => { const missingAmount = Math.max(0, input.amount - inventory.getAmount(input.resourceType)); if (missingAmount > 0) buyMarketResource(input.resourceType, missingAmount); })} size={16} style={styles.facilityRecipeActionButton} />
               {optionalInputOptions.map(({ input, recipeNames }) => { const enabled = recipeNames.every((recipeName) => { const recipe = getRecipe(recipeName); const settings = facilityView.optionalInputSettings[recipeName]; if (settings !== undefined) return settings.includes(input.resourceType); if (!input.optionalGroup) return true; return recipe.inputs.find((candidate) => candidate.optional && candidate.optionalGroup === input.optionalGroup)?.resourceType === input.resourceType; }); const resourceName = getResource(input.resourceType).name; return <View key={input.resourceType} accessible accessibilityLabel={`${enabled ? 'Disable' : 'Enable'} automatic use of ${resourceName} across production-cycle recipes`} style={styles.facilityOptionalInputToggle}><TooltipResourceIcon resourceType={input.resourceType} /><Checkbox status={enabled ? 'checked' : 'unchecked'} onPress={() => recipeNames.forEach((recipeName) => setFacilityOptionalInputEnabled(facilityId, recipeName, input.resourceType, !enabled))} /></View>; })}
             </View></View>}
             <FacilityProductionStatus decayCostPerMinute={decayCostPerMinute} effectiveWorkPerMinute={effectiveWorkPerMinute} inputEffects={activeInputPlan?.effects} netGainPerMinute={activeProductionEconomics?.netGainPerMinute ?? 0} outputMultiplier={outputMultiplier} outputProgress={activeRecipe ? facilityView.recipeOutputProgress[activeRecipe.name] : undefined} progress={activeRecipe ? facilityView.recipeProgress[activeRecipe.name] ?? 0 : 0} recipe={activeRecipe ?? null} sizeMultiplier={sizeMultiplier} status={productionStatus} valuePerMinute={activeProductionEconomics?.valuePerMinute ?? 0} />
-          </View>
-          <View style={styles.facilityTabList}>
-            <View ref={isFirstFacility && focusTarget === 'efficiency' ? firstFacilityFocusRef : undefined} onLayout={isFirstFacility && focusTarget === 'efficiency' ? measureFirstFacilityFocus : undefined} style={[styles.facilityTabContainer, isFirstFacility && focusTarget === 'efficiency' && styles.tutorialFirstFacilityHeader]}><TouchableRipple accessibilityLabel={`Show facility efficiency for ${facilityName}`} onPress={() => setFacilityDetailTabs((current) => ({ ...current, [facilityId]: 'efficiency' }))} style={[styles.facilityTab, activeDetailTab === 'efficiency' && styles.facilityTabActive]}><Text numberOfLines={1} style={[styles.facilityTabLabel, activeDetailTab === 'efficiency' && styles.facilityTabLabelActive]}>Facility efficiency</Text></TouchableRipple></View>
-            <TouchableRipple accessibilityLabel={`Show recipes for ${facilityName}`} onPress={() => setFacilityDetailTabs((current) => ({ ...current, [facilityId]: 'recipe' }))} style={[styles.facilityTab, activeDetailTab === 'recipe' && styles.facilityTabActive]}><Text numberOfLines={1} style={[styles.facilityTabLabel, activeDetailTab === 'recipe' && styles.facilityTabLabelActive]}>Recipe</Text></TouchableRipple>
-            <TouchableRipple accessibilityLabel={`Show upgrades for ${facilityName}`} onPress={() => setFacilityDetailTabs((current) => ({ ...current, [facilityId]: 'upgrades' }))} style={[styles.facilityTab, activeDetailTab === 'upgrades' && styles.facilityTabActive]}><Text numberOfLines={1} style={[styles.facilityTabLabel, activeDetailTab === 'upgrades' && styles.facilityTabLabelActive]}>Upgrades</Text></TouchableRipple>
-            <TouchableRipple accessibilityLabel={`Show finance for ${facilityName}`} onPress={() => setFacilityDetailTabs((current) => ({ ...current, [facilityId]: 'finance' }))} style={[styles.facilityTab, activeDetailTab === 'finance' && styles.facilityTabActive]}><Text numberOfLines={1} style={[styles.facilityTabLabel, activeDetailTab === 'finance' && styles.facilityTabLabelActive]}>Finance</Text></TouchableRipple>
-          </View>
+          </View>}
           {activeDetailTab === 'recipe' && <View ref={isRecipeFocus && !firstFacilityRecipeName ? firstFacilityFocusRef : undefined} onLayout={isRecipeFocus && !firstFacilityRecipeName ? measureFirstFacilityFocus : undefined} style={styles.facilityRecipeSelector}>
-            {facilityView.productionCycle.length > 1 && <><TouchableRipple accessibilityLabel={`${isProductionCycleExpanded ? 'Collapse' : 'Expand'} production cycle for ${facilityName}`} onPress={() => setCollapsedProductionCycles((current) => ({ ...current, [facilityId]: isProductionCycleExpanded }))}><View style={styles.facilityCycleHeader}><Text style={styles.facilityCycleTitle}>Production cycle</Text><MaterialCommunityIcons color={colors.muted} name={isProductionCycleExpanded ? 'chevron-up' : 'chevron-down'} size={20} /></View></TouchableRipple>{isProductionCycleExpanded && <View style={styles.facilityCycleEditor}>
+            {facilityView.productionCycle.length > 0 && <><TouchableRipple accessibilityLabel={`${isProductionCycleExpanded ? 'Collapse' : 'Expand'} production cycle for ${facilityName}`} onPress={() => setCollapsedProductionCycles((current) => ({ ...current, [facilityId]: isProductionCycleExpanded }))}><View style={styles.facilityCycleHeader}><Text style={styles.facilityCycleTitle}>Production cycle</Text><MaterialCommunityIcons color={colors.muted} name={isProductionCycleExpanded ? 'chevron-up' : 'chevron-down'} size={20} /></View></TouchableRipple>{isProductionCycleExpanded && <View style={styles.facilityCycleEditor}>
               <Text style={styles.facilityCycleHint}>Recipes run in this order, then start again. Add researched recipes below; duplicates are allowed.</Text>
               {orderedProductionCycleEntries.map(({ recipeName, cycleIndex }, displayIndex) => <View key={`${recipeName}-${cycleIndex}`} style={styles.facilityCycleRow}>
                 <Text style={styles.facilityCycleRecipe}>{`${displayIndex + 1}. ${formatRecipeName(getRecipe(recipeName))}`}</Text>
@@ -375,7 +404,7 @@ function ProductionViewContent({
             <Text style={styles.facilityRecipeSelectorTitle}>Add researched recipe</Text>
             {definition.recipes.map((recipe) => { const researchProjectId = getRecipeResearchProjectId(recipe.name); const researchAvailability = getResearchAvailability(researchProjectId); const recipeEconomics = calculateCurrentFacilityProductionEconomics(facilityView, recipe, market, inventory, getRecipeResearchWorkSpeedMultiplier(recipe.name, completedResearchProjectIds), (resourceType) => getResourceResearchMaxQ(resourceType, completedResearchProjectIds), (resourceType) => calculateProductionMaxQ(producedByResource[resourceType])); const isSelectedRecipeFocus = isRecipeFocus && firstFacilityRecipeName === recipe.name; return <View key={recipe.name} ref={isSelectedRecipeFocus ? firstFacilityFocusRef : undefined} onLayout={isSelectedRecipeFocus ? measureFirstFacilityFocus : undefined}><RecipeOption canResearch={researchAvailability.startable} decayCostPerMinute={recipeEconomics.decayCostPerMinute} effectiveWorkPerMinute={recipeEconomics.effectiveWorkPerMinute} freeTutorialResearch={researchAvailability.usesFreeGrant} getOutputQuality={recipeEconomics.getOutputQuality} locked={!research.hasCompleted(researchProjectId)} market={market} optionalInputSettings={facilityView.optionalInputSettings[recipe.name]} outputMultiplier={outputMultiplier} recipe={recipe} selected={activeRecipeName === recipe.name} sizeMultiplier={sizeMultiplier} inventory={inventory} onPress={() => setFacilityProductionCycle(facilityId, [...facilityView.productionCycle, recipe.name])} onResearch={() => { if (startResearch(researchProjectId) && isFirstFacility && firstFacilityStep === 'research') onFirstFacilityRecipeSelected?.(recipe.name); }} /></View>; })}
           </View>}
-          {activeDetailTab === 'efficiency' && <View style={[styles.facilityEfficiencySection, isFirstFacility && firstFacilityStep === 'efficiency' && styles.tutorialFirstFacilityHeader]}>
+          {activeDetailTab === 'efficiency' && <View ref={isFirstFacility && focusTarget === 'efficiency' ? firstFacilityFocusRef : undefined} onLayout={isFirstFacility && focusTarget === 'efficiency' ? measureFirstFacilityFocus : undefined} style={[styles.facilityEfficiencySection, isFirstFacility && firstFacilityStep === 'efficiency' && styles.tutorialFirstFacilityHeader]}>
             <View style={styles.facilityEfficiencyHeader}><Text style={styles.constructionYardRecipeLabel}>Facility efficiency</Text><Text style={[styles.facilitySecondaryDetail, { color: getColorClass(Math.min(1, facilityEfficiency)) }]}>{formatPercent(facilityEfficiency, { decimals: 0 })}</Text></View>
             <View style={styles.facilityEfficiencyControls}>
               <View style={styles.facilityEfficiencyCard}>
@@ -441,7 +470,7 @@ function ProductionViewContent({
             <Text style={styles.facilityRepairCost}>Operating profit is output value less input cost and production wear in the selected period. Production wear is included here; actual repairs remain separate.</Text>
           </View>}
         </>}
-      </Card.Content></Card>{repairFacilityId === facilityId && <FacilityRepairDialog activeRecipe={activeRecipe ?? null} autoRepairLimit={getFacilityAutoRepairLimit(completedResearchProjectIds)} currentGameTimeMs={currentGameTimeMs} facility={facility} finance={finance} getInputQuality={(resourceType) => inventory.getQuality(resourceType)} getOutputQuality={getActiveOutputQuality} inventory={inventory} market={market} onDismiss={() => setRepairFacilityId(null)} onRepair={(targetCondition) => { const started = repairFacility(facilityId, targetCondition); if (started) setRepairFacilityId(null); return started; }} onSetAutoRepair={(enabled, threshold, target) => setFacilityAutoRepair(facilityId, enabled, threshold, target)} recipeResearchWorkSpeedMultiplier={activeRecipe ? getRecipeResearchWorkSpeedMultiplier(activeRecipe.name, completedResearchProjectIds) : 1} visible />}</View>;
+      </View>{repairFacilityId === facilityId && <FacilityRepairDialog activeRecipe={activeRecipe ?? null} autoRepairLimit={getFacilityAutoRepairLimit(completedResearchProjectIds)} currentGameTimeMs={currentGameTimeMs} facility={facility} finance={finance} getInputQuality={(resourceType) => inventory.getQuality(resourceType)} getOutputQuality={getActiveOutputQuality} inventory={inventory} market={market} onDismiss={() => setRepairFacilityId(null)} onRepair={(targetCondition) => { const started = repairFacility(facilityId, targetCondition); if (started) setRepairFacilityId(null); return started; }} onSetAutoRepair={(enabled, threshold, target) => setFacilityAutoRepair(facilityId, enabled, threshold, target)} recipeResearchWorkSpeedMultiplier={activeRecipe ? getRecipeResearchWorkSpeedMultiplier(activeRecipe.name, completedResearchProjectIds) : 1} visible />}</View>;
     })}
   </ScrollView>;
 }
@@ -566,3 +595,26 @@ function formatConditionCost(materialAmount: number, market: Market): ReactNode 
   const currencyCost = materialAmount * market.getLocalPrice(ResourceType.ConstructionMaterials);
   return <><TooltipResourceIcon resourceType={ResourceType.ConstructionMaterials} /> {`${formatNumber(materialAmount, { smartDecimals: true })}/${formatCurrency(currencyCost)}`}</>;
 }
+
+const dispatchStyles = StyleSheet.create({
+  group: { color: '#B64D2B', fontSize: 11, fontWeight: '800', letterSpacing: 1, marginBottom: 8, marginTop: 16, textTransform: 'uppercase' },
+  boardRow: { backgroundColor: '#FFFCF5', borderBottomColor: '#C6BAA8', borderBottomWidth: 1, gap: 8, minHeight: 100, paddingHorizontal: 14, paddingVertical: 13 },
+  boardTop: { alignItems: 'center', flexDirection: 'row', gap: 8 },
+  boardOpen: { alignItems: 'center', flex: 1, flexDirection: 'row', gap: 8, minHeight: 48 },
+  boardName: { color: '#172C35', flex: 1, fontSize: 17, fontWeight: '800' },
+  boardRecipe: { color: '#4C5A5D', fontSize: 13 },
+  boardMeta: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  boardNet: { color: '#172C35', fontSize: 12, fontWeight: '700' },
+  progress: { height: 4 },
+  commandMenu: { borderTopColor: '#172C35', borderTopWidth: 2, gap: 4, marginTop: 16 },
+  commandScreen: { gap: 4 },
+  primaryActions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', gap: 2 },
+  menuTitle: { color: '#B64D2B', fontSize: 11, fontWeight: '900', letterSpacing: 1, marginTop: 12 },
+  menuIntro: { color: '#526067', fontSize: 13, marginBottom: 6 },
+  commandRow: { alignItems: 'center', borderBottomColor: '#D8CBB7', borderBottomWidth: 1, flexDirection: 'row', gap: 12, minHeight: 70, paddingVertical: 10 },
+  commandText: { flex: 1, gap: 3 },
+  commandTitle: { color: '#172C35', fontSize: 16, fontWeight: '800' },
+  commandDescription: { color: '#526067', fontSize: 12 },
+  workspaceFacility: { color: '#B64D2B', fontSize: 11, fontWeight: '800', letterSpacing: 1, marginTop: 14, textTransform: 'uppercase' },
+  workspaceTitle: { color: '#172C35', fontSize: 28, fontWeight: '900', marginBottom: 12, marginTop: 4 },
+});

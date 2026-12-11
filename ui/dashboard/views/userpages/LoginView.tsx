@@ -1,8 +1,7 @@
-import { useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
-import { Avatar, Button, Card, Divider, List, Portal, Dialog, Text, TextInput } from 'react-native-paper';
+import { useEffect, useState } from 'react';
+import { BackHandler, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Button, Text, TextInput } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
-
 import { STARTING_CONDITIONS, useCompanySessionStore } from '@/game/company';
 import { colors } from '@/theme';
 import { APP_ICONS } from '@/icons';
@@ -11,7 +10,7 @@ import { DocumentationDialog, type DocumentationKind } from '@/ui/dashboard/comp
 export function LoginView() {
   const [playerName, setPlayerName] = useState('');
   const [companyName, setCompanyName] = useState('');
-  const [isCompanyDialogOpen, setIsCompanyDialogOpen] = useState(false);
+  const [task, setTask] = useState<'choose' | 'create-player' | 'create-company'>('choose');
   const [documentationKind, setDocumentationKind] = useState<DocumentationKind>(null);
   const profiles = useCompanySessionStore((state) => state.profiles);
   const selectedProfile = useCompanySessionStore((state) => state.selectedProfile);
@@ -24,125 +23,76 @@ export function LoginView() {
   const activateCompany = useCompanySessionStore((state) => state.activateCompany);
   const logout = useCompanySessionStore((state) => state.logout);
 
+  useEffect(() => {
+    if (task === 'choose') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!isSwitching) setTask('choose');
+      return true;
+    });
+    return () => subscription.remove();
+  }, [task, isSwitching]);
   const submitProfile = async () => {
-    if (await createProfile(playerName)) setPlayerName('');
+    if (await createProfile(playerName)) { setPlayerName(''); setTask('choose'); }
   };
   const submitCompany = async () => {
-    if (await createCompany(companyName, 'standard')) {
-      setCompanyName('');
-      setIsCompanyDialogOpen(false);
-    }
+    if (await createCompany(companyName, 'standard')) { setCompanyName(''); setTask('choose'); }
   };
+  const creatingPlayer = !selectedProfile && (task === 'create-player' || profiles.length === 0);
+  const creatingCompany = !!selectedProfile && task === 'create-company';
 
-  return (
-    <SafeAreaView edges={['top', 'bottom']} style={styles.safeArea}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <View style={styles.hero}>
-          <Avatar.Icon icon="factory" size={58} style={styles.guideAvatar} />
-          <View style={styles.heroCopy}>
-            <Text style={styles.eyebrow}>INDUSTRI CLICKER</Text>
-            <Text variant="headlineMedium">Build your local industrial story</Text>
-            <Text style={styles.description}>Your companies are saved only on this device. Create a local player profile, then choose a company to continue.</Text>
-          </View>
-        </View>
-
-        {!selectedProfile ? (
-          <>
-            <Card mode="contained" style={styles.card}>
-              <Card.Content style={styles.cardContent}>
-                <Text variant="titleLarge">Create local player</Text>
-                <Text style={styles.description}>This is not an online account. It simply groups your companies on this device.</Text>
-                <TextInput autoCapitalize="words" label="Player name" mode="outlined" onChangeText={setPlayerName} value={playerName} />
-              </Card.Content>
-              <Card.Actions><Button disabled={isSwitching} icon={APP_ICONS.account} mode="contained" onPress={submitProfile}>Create player</Button></Card.Actions>
-            </Card>
-            {profiles.length > 0 && (
-              <Card mode="contained" style={styles.card}>
-                <Card.Content style={styles.cardContent}>
-                  <Text variant="titleMedium">Choose local player</Text>
-                  {profiles.map((profile) => (
-                    <List.Item description="Local company portfolio" key={profile.id} left={(props) => <List.Icon {...props} icon={APP_ICONS.account} />} onPress={() => { void selectProfile(profile.id); }} title={profile.displayName} />
-                  ))}
-                </Card.Content>
-              </Card>
-            )}
-          </>
-        ) : (
-          <>
-            <Card mode="contained" style={styles.card}>
-              <Card.Content style={styles.cardContent}>
-                <Text style={styles.eyebrow}>LOCAL PLAYER</Text>
-                <Text variant="titleLarge">{selectedProfile.displayName}</Text>
-                <Text style={styles.description}>Choose a company, or begin a new standard company.</Text>
-              </Card.Content>
-              <Card.Actions>
-                <Button onPress={() => { void logout(); }}>Choose another player</Button>
-                <Button disabled={isSwitching} icon={APP_ICONS.add} mode="contained" onPress={() => setIsCompanyDialogOpen(true)}>Create company</Button>
-              </Card.Actions>
-            </Card>
-            <Card mode="contained" style={styles.card}>
-              <Card.Content style={styles.cardContent}>
-                <Text variant="titleMedium">Your companies</Text>
-                {companies.length === 0 ? <Text style={styles.description}>No companies yet. Create your first company to begin.</Text> : companies.map((company) => (
-                  <List.Item
-                    description={`${STARTING_CONDITIONS[company.startingConditionId].name} · saved on this device`}
-                    key={company.id}
-                    left={(props) => <List.Icon {...props} icon="factory" />}
-                    onPress={() => { void activateCompany(company.id); }}
-                    right={(props) => <List.Icon {...props} icon={APP_ICONS.next} />}
-                    title={company.displayName}
-                  />
-                ))}
-              </Card.Content>
-            </Card>
-            <Card mode="contained" style={styles.card}>
-              <Card.Content style={styles.cardContent}>
-                <Text variant="titleMedium">This-device leaderboard</Text>
-                <Text style={styles.description}>Company ranking will appear here later. Online leaderboards require server validation and are not enabled.</Text>
-              </Card.Content>
-            </Card>
-          </>
-        )}
-        {error && <Text style={styles.error}>{error}</Text>}
-        <View style={styles.documentationActions}>
-          <Button compact icon="file-document-outline" onPress={() => setDocumentationKind('readme')}>README</Button>
-          <Button compact icon="history" onPress={() => setDocumentationKind('version-log')}>Version log</Button>
-        </View>
-      </ScrollView>
-      <Portal>
-        <Dialog dismissable={!isSwitching} onDismiss={() => setIsCompanyDialogOpen(false)} visible={isCompanyDialogOpen}>
-          <Dialog.Title>Start a company</Dialog.Title>
-          <Dialog.Content style={styles.dialogContent}>
-            <Text style={styles.description}>Choose your company name and review its first starting condition.</Text>
-            <TextInput autoCapitalize="words" label="Company name" mode="outlined" onChangeText={setCompanyName} value={companyName} />
-            <Divider />
-            <Text variant="titleMedium">{STARTING_CONDITIONS.standard.name}</Text>
-            <Text style={styles.description}>{STARTING_CONDITIONS.standard.description}</Text>
-            <Text style={styles.detail}>{STARTING_CONDITIONS.standard.openingFundsDescription}</Text>
-          </Dialog.Content>
-          <Dialog.Actions>
-            <Button disabled={isSwitching} onPress={() => setIsCompanyDialogOpen(false)}>Cancel</Button>
-            <Button disabled={isSwitching} loading={isSwitching} mode="contained" onPress={submitCompany}>Create company</Button>
-          </Dialog.Actions>
-        </Dialog>
-      </Portal>
-      <DocumentationDialog kind={documentationKind} onClose={() => setDocumentationKind(null)} />
-    </SafeAreaView>
-  );
+  return <SafeAreaView edges={['top', 'bottom']} style={styles.safeArea}>
+    <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <View style={styles.hero}>
+        <Text style={styles.heroEyebrow}>INDUSTRI CLICKER / LOCAL SESSION</Text>
+        <Text accessibilityRole="header" style={styles.heroTitle}>{creatingPlayer ? 'Create a player' : creatingCompany ? 'Start a company' : selectedProfile ? 'Choose a company' : 'Choose a player'}</Text>
+        <Text style={styles.heroDescription}>Your companies are saved only on this device.</Text>
+      </View>
+      {creatingPlayer ? <>
+        {profiles.length > 0 && <Button disabled={isSwitching} icon="arrow-left" onPress={() => setTask('choose')} style={styles.back}>All players</Button>}
+        <View style={styles.form}><Text style={styles.title}>Local player profile</Text><Text style={styles.description}>This is not an online account. It simply groups your companies on this device.</Text><TextInput autoCapitalize="words" label="Player name" mode="outlined" onChangeText={setPlayerName} value={playerName} /><Button disabled={isSwitching} icon={APP_ICONS.account} loading={isSwitching} mode="contained" onPress={submitProfile}>Create player</Button></View>
+      </> : creatingCompany ? <>
+        <Button disabled={isSwitching} icon="arrow-left" onPress={() => setTask('choose')} style={styles.back}>All companies</Button>
+        <View style={styles.form}><Text style={styles.title}>Company details</Text><Text style={styles.description}>Choose your company name and review its first starting condition.</Text><TextInput autoCapitalize="words" label="Company name" mode="outlined" onChangeText={setCompanyName} value={companyName} /><View style={styles.condition}><Text style={styles.eyebrow}>STARTING CONDITION</Text><Text style={styles.title}>{STARTING_CONDITIONS.standard.name}</Text><Text style={styles.description}>{STARTING_CONDITIONS.standard.description}</Text><Text style={styles.detail}>{STARTING_CONDITIONS.standard.openingFundsDescription}</Text></View><Button disabled={isSwitching} loading={isSwitching} mode="contained" onPress={submitCompany}>Create company</Button><Button disabled={isSwitching} onPress={() => setTask('choose')}>Cancel</Button></View>
+      </> : selectedProfile ? <>
+        <View style={styles.identity}><Text style={styles.eyebrow}>LOCAL PLAYER</Text><Text style={styles.title}>{selectedProfile.displayName}</Text><Text style={styles.description}>Choose a company, or begin a new standard company.</Text></View>
+        <Button disabled={isSwitching} icon={APP_ICONS.add} mode="contained" onPress={() => setTask('create-company')}>Create company</Button>
+        <Text style={styles.sectionLabel}>YOUR COMPANIES</Text>
+        {companies.length === 0 ? <Text style={styles.description}>No companies yet. Create your first company to begin.</Text> : companies.map((company) => <Pressable accessibilityLabel={`Open ${company.displayName}`} accessibilityRole="button" disabled={isSwitching} key={company.id} onPress={() => { void activateCompany(company.id); }} style={styles.row}><View style={styles.rowText}><Text style={styles.rowTitle}>{company.displayName}</Text><Text style={styles.description}>{`${STARTING_CONDITIONS[company.startingConditionId].name} / saved on this device`}</Text></View><Text style={styles.arrow}>{'>'}</Text></Pressable>)}
+        <Button disabled={isSwitching} onPress={() => { setTask('choose'); void logout(); }}>Choose another player</Button>
+        <View style={styles.note}><Text style={styles.sectionLabel}>THIS-DEVICE LEADERBOARD</Text><Text style={styles.description}>Company ranking will appear here later. Online leaderboards require server validation and are not enabled.</Text></View>
+      </> : <>
+        <Text style={styles.description}>Select a local player to open their company portfolio.</Text>
+        {profiles.map((profile) => <Pressable accessibilityLabel={`Choose ${profile.displayName}`} accessibilityRole="button" disabled={isSwitching} key={profile.id} onPress={() => { void selectProfile(profile.id); }} style={styles.row}><View style={styles.rowText}><Text style={styles.rowTitle}>{profile.displayName}</Text><Text style={styles.description}>Local company portfolio</Text></View><Text style={styles.arrow}>{'>'}</Text></Pressable>)}
+        <Button disabled={isSwitching} icon={APP_ICONS.account} mode="outlined" onPress={() => setTask('create-player')}>Create local player</Button>
+      </>}
+      {error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+      <View style={styles.documentationActions}><Button compact icon="file-document-outline" onPress={() => setDocumentationKind('readme')}>README</Button><Button compact icon="history" onPress={() => setDocumentationKind('version-log')}>Version log</Button></View>
+    </ScrollView>
+    <DocumentationDialog kind={documentationKind} onClose={() => setDocumentationKind(null)} />
+  </SafeAreaView>;
 }
 
 const styles = StyleSheet.create({
-  card: { backgroundColor: colors.surface },
-  cardContent: { gap: 10 },
-  content: { gap: 14, padding: 20 },
-  description: { color: colors.muted, lineHeight: 21 },
-  detail: { color: colors.primary, fontSize: 13, fontWeight: '600', lineHeight: 20 },
-  documentationActions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' },
-  dialogContent: { gap: 12 },
-  error: { color: colors.error, lineHeight: 20 },
-  eyebrow: { color: colors.primary, fontSize: 11, fontWeight: '700', letterSpacing: 1.1 },
-  guideAvatar: { backgroundColor: colors.primary },
-  hero: { alignItems: 'center', flexDirection: 'row', gap: 16, marginVertical: 10 },
-  heroCopy: { flex: 1, gap: 5 },
   safeArea: { backgroundColor: colors.softBackground, flex: 1 },
+  content: { gap: 14, padding: 16, paddingBottom: 32 },
+  hero: { backgroundColor: '#172C35', gap: 8, padding: 20 },
+  eyebrow: { color: '#A44428', fontSize: 11, fontWeight: '800', letterSpacing: 1.2 },
+  heroEyebrow: { color: '#F3B399', fontSize: 11, fontWeight: '800', letterSpacing: 1.2 },
+  heroTitle: { color: '#FFFFFF', fontSize: 32, fontWeight: '900' },
+  heroDescription: { color: '#E8E3D8', lineHeight: 21 },
+  title: { color: '#172C35', fontSize: 21, fontWeight: '800' },
+  description: { color: colors.muted, lineHeight: 21 },
+  detail: { color: colors.primary, fontSize: 13, fontWeight: '700', lineHeight: 20 },
+  form: { backgroundColor: colors.surface, borderColor: '#D5CABB', borderWidth: 1, gap: 14, padding: 16 },
+  identity: { backgroundColor: colors.surface, gap: 5, padding: 16 },
+  condition: { backgroundColor: colors.softBackground, gap: 6, padding: 12 },
+  sectionLabel: { color: '#A44428', fontSize: 11, fontWeight: '800', letterSpacing: 1.1 },
+  row: { alignItems: 'center', backgroundColor: colors.surface, borderBottomColor: '#D5CABB', borderBottomWidth: 1, flexDirection: 'row', gap: 8, minHeight: 70, padding: 14 },
+  rowText: { flex: 1, gap: 4 },
+  rowTitle: { color: '#172C35', fontSize: 16, fontWeight: '800' },
+  arrow: { color: '#A44428', fontSize: 22, fontWeight: '700' },
+  note: { borderLeftColor: '#B64D2B', borderLeftWidth: 3, gap: 5, paddingLeft: 12 },
+  back: { alignSelf: 'flex-start', marginLeft: -12 },
+  error: { color: colors.error, lineHeight: 20 },
+  documentationActions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' },
 });

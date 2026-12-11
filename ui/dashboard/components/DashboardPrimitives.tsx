@@ -8,7 +8,7 @@ import { RESOURCE_TYPES, getResource } from '@/game/resources';
 import { TooltipAppIcon, TooltipMaterialIcon, TooltipResourceIcon } from '@/ui/dashboard/components/Tooltip';
 
 export function SectionHeading({ eyebrow, subtitle, title }: { eyebrow: string; subtitle: string; title: string }) {
-  return <View style={styles.sectionHeading}><Text style={styles.sectionEyebrow}>{eyebrow}</Text><Text variant="headlineSmall">{title}</Text><Text style={styles.sectionSubtitle}>{subtitle}</Text></View>;
+  return <View style={styles.sectionHeading}><Text style={styles.sectionEyebrow}>{eyebrow} / INDUSTRI</Text><Text variant="headlineMedium" style={{ color: styles.facilityTitle.color, fontWeight: '800' }}>{title}</Text><Text style={styles.sectionSubtitle}>{subtitle}</Text></View>;
 }
 
 export function DetailRow({ label, value }: { label: string; value: string }) {

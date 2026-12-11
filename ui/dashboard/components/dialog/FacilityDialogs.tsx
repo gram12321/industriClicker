@@ -13,7 +13,7 @@ import type { Recipe } from '@/game/recipes';
 import { clamp, formatCurrency, formatDuration, formatNumber, formatPercent, getColorClass } from '@/utils';
 import { WorkMetric } from '@/ui/dashboard/components/DashboardPrimitives';
 import { formatRecipeName } from '@/ui/dashboard/helpers/recipeFormatters';
-import { styles } from '@/ui/dashboard/helpers/dashboard.styles';
+import { styles } from '@/ui/dashboard/helpers/facility.styles';
 import { APP_ICONS, RECIPE_ICONS } from '@/icons';
 import { TooltipMaterialIcon, TooltipResourceIcon, TooltipTextIcon } from '@/ui/dashboard/components/Tooltip';
 import { RecipeResourceSummary } from '@/ui/dashboard/components/RecipeResourceSummary';
@@ -182,8 +182,8 @@ export function FacilityRepairDialog({
 
   return (
     <Portal>
-      <Dialog dismissable onDismiss={onDismiss} visible={visible}>
-        <Dialog.Title>{`Repair ${facilityView.displayName}`}</Dialog.Title>
+      <Dialog dismissable onDismiss={onDismiss} style={styles.facilityDialog} visible={visible}>
+        <Dialog.Title style={styles.facilityDialogTitle}>{`Repair ${facilityView.displayName}`}</Dialog.Title>
 
         <Dialog.Content
           style={[styles.facilityDialogContent, { maxHeight: height * 0.6 }]}
@@ -532,8 +532,8 @@ function BuildFacilityDialog({
 
   return (
     <Portal>
-      <Dialog dismissable onDismiss={onDismiss} style={[styles.constructionYardDialog, isConstructionTutorial && styles.tutorialConstructionYardDialog]} visible={visible}>
-        <Dialog.Title>Build facility</Dialog.Title>
+      <Dialog dismissable onDismiss={onDismiss} style={[styles.facilityDialog, styles.constructionYardDialog, isConstructionTutorial && styles.tutorialConstructionYardDialog]} visible={visible}>
+        <Dialog.Title style={styles.facilityDialogTitle}>Build facility</Dialog.Title>
         <Dialog.Content style={styles.constructionYardDialogContent}>
           <SegmentedButtons
             buttons={[
@@ -673,8 +673,8 @@ function ConfirmConstrution({
 
   return (
     <Portal>
-      <Dialog dismissable onDismiss={onDismiss} style={isConstructionTutorial ? styles.tutorialConstructionConfirmDialog : undefined} visible>
-        <Dialog.Title>{`Construct ${definition.name}?`}</Dialog.Title>
+      <Dialog dismissable onDismiss={onDismiss} style={[styles.facilityDialog, isConstructionTutorial && styles.tutorialConstructionConfirmDialog]} visible>
+        <Dialog.Title style={styles.facilityDialogTitle}>{`Construct ${definition.name}?`}</Dialog.Title>
         <Dialog.Content>
           <ScrollView contentContainerStyle={[styles.constructionConfirmContent, isConstructionTutorial && styles.tutorialConstructionConfirmContent]} style={{ maxHeight: contentMaxHeight }}>
             <Text style={styles.dialogDescription}>
@@ -814,8 +814,8 @@ function DestructionDialog({
 
   return (
     <Portal>
-      <Dialog dismissable onDismiss={onDismiss} visible>
-        <Dialog.Title>{`Sell ${facility.getView().displayName}?`}</Dialog.Title>
+      <Dialog dismissable onDismiss={onDismiss} style={styles.facilityDialog} visible>
+        <Dialog.Title style={styles.facilityDialogTitle}>{`Sell ${facility.getView().displayName}?`}</Dialog.Title>
         <Dialog.Content>
           <Text style={styles.dialogDescription}>
             This permanently removes the facility and pays €{formatNumber(proceeds, { smartDecimals: true })}, which is 70% of its current book value (€{formatNumber(bookValue, { smartDecimals: true })}).

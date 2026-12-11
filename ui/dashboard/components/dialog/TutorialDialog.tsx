@@ -181,6 +181,7 @@ function FullScreenDimmer({ onDismiss }: { onDismiss: () => void }) {
 export function TutorialGuideDialog({
   balance,
   companyOverviewLayout,
+  facilityTabLayout,
   elapsedTime,
   onBack,
   onDismiss,
@@ -192,6 +193,7 @@ export function TutorialGuideDialog({
 }: {
   balance: string;
   companyOverviewLayout: HighlightLayout | null;
+  facilityTabLayout: HighlightLayout | null;
   elapsedTime: string;
   onBack: () => void;
   onDismiss: () => void;
@@ -202,6 +204,7 @@ export function TutorialGuideDialog({
   onJumpToTutorial?: (tutorial: TutorialJumpTarget) => void;
 }) {
   const [collapsed, setCollapsed] = useState(false);
+  const { height: windowHeight } = useWindowDimensions();
   if (!tutorial || tutorial.flow !== "welcome") return null;
   const isBalanceStep = tutorial.kind === "welcome-balance";
   const isTimeStep = tutorial.kind === "welcome-time";
@@ -285,27 +288,8 @@ export function TutorialGuideDialog({
             pointerEvents="box-none"
             style={styles.tutorialProductionOverlay}
           >
-            <Pressable
-              onPress={onDismiss}
-              style={styles.tutorialProductionDimmerTop}
-            />
-            <Pressable
-              onPress={onDismiss}
-              style={styles.tutorialProductionDimmerNavigationTop}
-            />
-            <Pressable
-              onPress={onDismiss}
-              style={styles.tutorialProductionDimmerNavigationBottom}
-            />
-            <Pressable
-              onPress={onDismiss}
-              style={styles.tutorialProductionDimmerNavigationLeft}
-            />
-            <Pressable
-              onPress={onDismiss}
-              style={styles.tutorialProductionDimmerNavigationRight}
-            />
-            <View pointerEvents="auto" style={styles.tutorialProductionCard}>
+            {facilityTabLayout ? <HighlightDimmers layout={facilityTabLayout} onDismiss={onDismiss} /> : <FullScreenDimmer onDismiss={onDismiss} />}
+            <View pointerEvents="auto" style={[styles.tutorialProductionCard, facilityTabLayout && { bottom: Math.max(84, windowHeight - facilityTabLayout.y + 12) }]}>
               {guideContent}
               {collapseControl}
               {actions}
@@ -609,7 +593,7 @@ export function InventoryTutorialDialog({
               <View style={styles.tutorialDialogContent}>
                 <Text style={styles.sectionEyebrow}>STEP {tutorial.progress.step} OF {tutorial.progress.total}</Text>
                 {tutorial.kind === 'inventory-resource' ? <Text style={styles.dialogDescription}>
-                  Expand {inventoryResource ? getResource(inventoryResource).name : 'the produced resource'} to inspect its market details and trading controls.
+                  {inventoryResource ? `The ${getResource(inventoryResource).name} workspace is open.` : 'Choose a produced resource to open its workspace.'} Use its sections to inspect market details, trading controls and resource flow.
                 </Text> : <>
                   <Text style={styles.dialogDescription}>
                   The resources your facilities produce can be seen in the
